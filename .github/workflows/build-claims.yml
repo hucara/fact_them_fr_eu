@@ -33,28 +33,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Generate frontend Supabase config
-        env:
-          SUPABASE_URL:  ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON: ${{ secrets.SUPABASE_ANON }}
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          config = {
-              "SUPABASE_URL": os.environ["SUPABASE_URL"],
-              "SUPABASE_ANON": os.environ["SUPABASE_ANON"],
-          }
-          Path("js/config.js").write_text(
-              "window.FACTHEM_CONFIG = "
-              + json.dumps(config, separators=(",", ":"))
-              + ";\n",
-              encoding="utf-8",
-          )
-          PY
-
       # The backend sync stores a hash of the published data in sync_state. While it
       # is unchanged, a code-only push reuses the last download (.data-cache)
       # instead of paging through every Supabase table again. Empty when the
@@ -79,14 +57,15 @@ jobs:
           path: .data-cache
           key: supabase-data-${{ steps.data.outputs.version }}
 
-      - name: Generate claim pages + sitemap
+      - name: Build the site (_site/)
         env:
           SUPABASE_URL:  ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON: ${{ secrets.SUPABASE_ANON }}
           DATA_VERSION:  ${{ steps.data.outputs.version }}
           # Manual and sync-triggered runs always download fresh data.
           FORCE_FETCH:   ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
-        run: python build_claims.py
+        # Pages, sitemaps and the prerendered statistics cards (Node, preinstalled on the runner)
+        run: python build_site.py
 
       - name: Save the download
         if: steps.data.outputs.version != '' && steps.cache.outputs.cache-hit != 'true'
@@ -95,13 +74,10 @@ jobs:
           path: .data-cache
           key: supabase-data-${{ steps.data.outputs.version }}
 
-      - name: Keep the download cache out of the site
-        run: rm -rf .data-cache
-
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .   # deploy the whole repo dir (claim/ now included after generation)
+          path: _site   # only what build_site.py publishes
 
       - name: Deploy to GitHub Pages
         id: deploy
