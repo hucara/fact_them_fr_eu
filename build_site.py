@@ -16,6 +16,7 @@ assets/photos and data/mep_roles.json, refreshed by tools/fetch_mep_data.py: the
 needs no EP access. The text of methodology/about/legal/blog lives in content/.
 """
 import argparse
+import html
 import json
 import re
 import shutil
@@ -470,10 +471,10 @@ def claims_panel(claims):
     return (
         '<details class="sum"><summary><span class="sum-line"><span class="sum-k">Claims</span>'
         f'<b>{total}</b><span class="sum-unit only-m">claims</span><span class="sum-sep">·</span><b>{pct}%</b>'
-        '<span class="sum-dim"><span class="only-d">false or overstated</span><span class="only-m">wrong</span></span>'
+        '<span class="sum-dim"><span class="only-d">false or exaggerated</span><span class="only-m">wrong</span></span>'
         f'</span>{C.CHEV}{C.stack(cnt, "stack stack-static sum-bar")}</summary>'
         f'<div class="sum-body"><div class="sum-block">{C.legend(cnt)}'
-        f'<p class="side-note">{plural(total, "claim")} in {plural(sessions, "sitting")} · {wrong} false, overstated or understated</p></div>'
+        f'<p class="side-note">{plural(total, "claim")} in {plural(sessions, "sitting")} · {wrong} false or exaggerated</p></div>'
         '<div class="sum-block"><h3>Topics</h3><div class="stack stack-static" role="img" aria-label="Topics">'
         + "".join(f'<span style="--c:{tc[i]};flex:{n}" title="{esc(tname(t))}: {n}"></span>' for i, (t, n) in enumerate(tlist))
         + '</div><ul class="legend">'
@@ -862,7 +863,7 @@ def hub_page(kind, key, meps, sittings):
         split_h = "Members by country"
     nav, bc = C.crumbs(crumb, (name, None))
     stats = (f'<dl class="hub-stats"><div><dt>MEPs</dt><dd>{len(mm)}</dd></div><div><dt>Claims checked</dt><dd>{len(claims)}</dd></div>'
-             f'<div><dt>False or overstated</dt><dd>{bad_share(claims)}%</dd></div><div><dt>MEP pay</dt><dd>{C.eur(C.PAY["gross_month"])}<small>/month gross</small></dd></div></dl>')
+             f'<div><dt>False or exaggerated</dt><dd>{bad_share(claims)}%</dd></div><div><dt>MEP pay</dt><dd>{C.eur(C.PAY["gross_month"])}<small>/month gross</small></dd></div></dl>')
     body = (f'<main class="page" id="main">{nav}<header class="page-head"><h1>{h1 if kind == "group" else esc(h1)}</h1><p class="muted hub-lede">{esc(lede)}</p></header>'
             f'{stats}<section class="p-sec"><h2>{split_h}</h2><div class="stack stack-static hub-split" role="img" aria-label="{split_h}">{bar}</div><ul class="legend">{leg}</ul></section>'
             f'<section class="p-sec"><h2>Members · {len(mm)}</h2><ul class="dir">{"".join(person_li(m, i) for i, m in enumerate(mm))}</ul></section>'
@@ -925,29 +926,35 @@ def salary_page():
 
 
 
-def methodology_page():
-    """content/methodology.html (the previous page) on the facthem.es text-page template."""
-    src = (REPO / "content" / "methodology.html").read_text(encoding="utf-8")
-    body = src[src.index('<div class="legal-page">') + len('<div class="legal-page">'):src.index('<footer')]
-    body = body[:body.rindex("</div>")]
-    meta = re.search(r'<p class="legal-meta">(.*?)</p>', body, re.S)
-    body = re.sub(r'<h1>.*?</h1>|<p class="legal-meta">.*?</p>|<div class="legal-divider"></div>', "", body, flags=re.S)
-    toc = []
+def doc_page(rel, src_name, cls, h1, title, description, active=""):
+    """= facthem.es text pages (metodologia/acerca/aviso/blog): table of contents + article,
+    js/doc.js marks the section being read. The text is content/<src_name>, unchanged."""
+    src = (REPO / "content" / src_name).read_text(encoding="utf-8")
+    body = _inner(src, cls)
+    meta = re.search(r'<p class="(?:legal-meta|blog-subtitle)">(.*?)</p>', body, re.S)
+    body = re.sub(r'<h1>.*?</h1>|<p class="(?:legal-meta|blog-subtitle)">.*?</p>', "", body, count=2, flags=re.S)
+    toc, seen = [], set()
     def h2(m):
         t = re.sub(r"<.*?>", "", m.group(1)).strip()
-        slug = re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")[:60]
+        slug = re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")[:60] or "section"
+        while slug in seen:
+            slug += "-2"
+        seen.add(slug)
         toc.append(f'<li><a href="#{slug}">{esc(t)}</a></li>')
         return f'<h2 id="{slug}">{m.group(1)}</h2>'
     body = re.sub(r"<h2>(.*?)</h2>", h2, body, flags=re.S)
-    body = body.replace('aria-label="Contact address"></a>', 'data-u="contact" data-d="facthem.eu">contact</a>')
-    verdicts = "".join(f'<li>{C.vtag(v[0])} {esc(C.VERDICT_WHAT[v[0]])}</li>' for v in C.VERDICTS)
-    html_ = (f'<main class="page doc" id="main"><aside class="doc-toc" aria-label="On this page"><p class="toc-label">On this page</p>'
-             f'<ol>{"".join(toc)}</ol></aside><article class="doc-body"><h1>Methodology</h1>'
-             f'<p class="doc-meta">{esc(meta.group(1).strip()) if meta else ""}</p>'
-             f'<ul class="verdict-key">{verdicts}</ul>{body}</article></main>')
-    doc("methodology.html", body=html_, active="methodology", scripts=("js/ui.js", "js/doc.js"),
-        title="Methodology: how Facthem fact-checks the European Parliament | Facthem",
-        description="How Facthem EU extracts and verifies MEPs' claims: sources, verdict definitions, confidence scores and limitations.")
+    aside = (f'<aside class="doc-toc" aria-label="On this page"><p class="toc-label">On this page</p><ol>{"".join(toc)}</ol></aside>'
+             if toc else "")
+    html_ = (f'<main class="page doc" id="main">{aside}<article class="doc-body"><h1>{esc(h1)}</h1>'
+             f'{f"<p class=doc-meta>{esc(meta.group(1).strip())}</p>" if meta else ""}{body}</article></main>')
+    doc(rel, body=html_, active=active, scripts=("js/ui.js", "js/doc.js"), title=title, description=description)
+
+
+def methodology_page():
+    doc_page("methodology.html", "methodology.html", "legal-page", "Methodology",
+             "Methodology: how Facthem fact-checks the European Parliament | Facthem",
+             "How Facthem EU extracts and verifies MEPs' claims: sources, verdict definitions, confidence scores and limitations.",
+             active="methodology")
 
 
 def statistics_page(claims, meps, dash):
@@ -983,53 +990,62 @@ def _inner(src, cls):
 
 
 def text_pages():
-    """about / legal / blog: same text and URLs, on the text-page template."""
-    for rel, cls, title, desc in [
-        ("about.html", "legal-page", "About Facthem EU", "Who is behind Facthem EU, why it exists and how it is funded."),
-        ("legal.html", "legal-page", "Legal notice and disclaimer", "Legal notice, disclaimer and privacy information for Facthem EU."),
-        ("blog.html", "blog-page", "Blog", "Updates and improvements to Facthem EU."),
-    ]:
-        body = _inner((REPO / "content" / rel).read_text(encoding="utf-8"), cls)
-        body = re.sub(r'<p class="(legal-meta|blog-subtitle)">', '<p class="doc-meta">', body)
-        doc(rel, body=f'<main class="page page-narrow text-page" id="main"><article class="doc-body">{body}</article></main>',
-            title=f"{title} | Facthem", description=desc)
+    doc_page("about.html", "about.html", "legal-page", "About", "About | Facthem",
+             "Who is behind Facthem EU, why it exists and how it is funded.")
+    doc_page("legal.html", "legal.html", "legal-page", "Legal notice and disclaimer", "Legal notice | Facthem",
+             "Legal notice, disclaimer and privacy information for Facthem EU.")
+    doc_page("blog.html", "blog.html", "blog-page", "Blog", "Blog | Facthem", "Updates and improvements to Facthem EU.")
 
 
 def archive_pages(claims, meps):
-    """A–Z claim archive: same file names as build_claims.generate_archive (archive.html = first letter)."""
+    """= facthem.es generate_archive: plain A–Z link lists (noindex, follow), same file names
+    as build_claims.generate_archive (archive.html = first letter)."""
     by_mep = defaultdict(list)
     for c in claims:
         by_mep[c["mep"]["id"]].append(c)
-    buckets = defaultdict(list)
     people = {m["id"]: m for m in meps}
+    buckets = defaultdict(list)
     for pid in by_mep:
         buckets[BC._archive_bucket_of(people[pid]["name"])].append(people[pid])
     active = [L for L in BC.ARCHIVE_BUCKETS if L in buckets]
     file_for = {L: ("archive.html" if i == 0 else BC._archive_bucket_file(L)) for i, L in enumerate(active)}
+    def nav(L):
+        return ('<nav class="archive-nav" aria-label="Alphabetical index">' + "".join(
+            (f'<a class="archive-letter{" archive-letter--current" if X == L else ""}" href="/{file_for[X]}">{X}</a>')
+            if X in file_for else f'<span class="archive-letter archive-letter--empty">{X}</span>'
+            for X in BC.ARCHIVE_BUCKETS) + "</nav>")
     for L in active:
-        nav = "".join(
-            (f'<a class="archive-letter{" archive-letter--current" if X == L else ""}" href="/{file_for[X]}"'
-             f'{" aria-current=page" if X == L else ""}>{X}</a>') if X in file_for
-            else f'<span class="archive-letter archive-letter--empty">{X}</span>' for X in BC.ARCHIVE_BUCKETS)
-        ms = sorted(buckets[L], key=lambda m: m["name"])
-        lists = "".join(
-            f'<section class="arch-mep"><h2><a href="{m["url"]}">{esc(m["name"])}</a> <span class="muted">· {len(by_mep[m["id"]])}</span></h2><ul>'
-            + "".join(f'<li>{C.vtag(c["v"])} <a href="{c["url"]}">{esc(c["text"])}</a></li>' for c in by_mep[m["id"]])
-            + "</ul></section>" for m in ms)
-        body = (f'<main class="page page-narrow archive-page" id="main"><header class="page-head"><h1>All claims</h1>'
-                f'<p class="muted">Speakers whose name starts with “{L}” · {len(ms)} people</p></header>'
-                f'<nav class="archive-nav" aria-label="Alphabetical index">{nav}</nav>{lists}</main>')
-        doc(file_for[L], body=body, title=f"All fact-checked claims: MEPs starting with {L} | Facthem",
-            description=f"Every fact-checked European Parliament claim by speakers whose name starts with {L}.")
+        rows = []
+        for m in sorted(buckets[L], key=lambda m: m["name"].casefold()):
+            rows.append(f'  <h2><a href="{m["url"]}">{esc(m["name"])}</a></h2>\n  <ul>')
+            rows += [f'    <li><a href="{c["url"]}">{esc(c["text"][:120])}</a></li>' for c in by_mep[m["id"]]]
+            rows.append("  </ul>")
+        n = len(buckets[L])
+        caption = f"Speakers whose name starts with “{L}” · {n} {'person' if n == 1 else 'people'}"
+        body = (f'<main class="page archive-page" id="main"><header class="page-head"><h1>All claims</h1>'
+                f'<p class="muted">{esc(caption)}</p></header>{nav(L)}\n' + "\n".join(rows) + f"\n{nav(L)}</main>")
+        write(file_for[L], C.page(body=body, canonical=f"{C.BASE_URL}/{file_for[L]}", robots="noindex, follow",
+                                  title=f"All claims — {L} | Facthem", description=f"Archive of claims fact-checked by Facthem. {caption}."))
+        SITEMAP.remove(file_for[L])   # noindex: kept out of the sitemap, as on facthem.es
+
+
+NF_HINT = ("<script>(function(){var m=location.pathname.match(/^\\/politician\\/([a-z0-9-]+)\\.html$/);if(!m)return;"
+           "var w=m[1].split('-').filter(function(x){return x.length>2}).slice(0,3).join(' ');var el=document.getElementById('nf-hint');"
+           "var a=document.createElement('a');a.href='/meps.html?q='+encodeURIComponent(w);a.textContent='Search “'+w+'” in MEPs';"
+           "el.appendChild(a);el.hidden=false})();</script>")
 
 
 def not_found_page():
-    body = ('<main class="page page-narrow nf" id="main"><header class="page-head"><h1>Page not found</h1>'
-            '<p class="muted">That page doesn’t exist, or it moved. Find an MEP, or start from the latest sitting.</p></header>'
-            '<div class="nf-actions"><a class="btn btn-primary" href="/">Latest sitting <span aria-hidden="true">→</span></a>'
-            '<a class="btn btn-ghost" href="/meps.html">All MEPs</a><a class="btn btn-ghost" href="/countries.html">Countries</a></div></main>')
+    """= facthem.es 404.html (a missing profile URL offers a directory search for the name)."""
+    body = ('<main class="page page-narrow nf" id="main"><p class="eyebrow-plain">Error 404</p><h1>This page does not exist</h1>'
+            '<p class="muted">The link may be mistyped, or the page may have moved. Claims and profiles always keep their address.</p>'
+            '<p class="nf-hint" id="nf-hint" hidden></p><div class="nf-actions">'
+            '<a class="btn btn-primary" href="/">See the sittings <span aria-hidden="true">→</span></a>'
+            '<a class="btn btn-ghost" href="/meps.html">Find an MEP</a>'
+            '<a class="btn btn-ghost" href="/archive.html">All claims</a></div></main>' + NF_HINT)
     (OUT / "404.html").write_text(C.page(body=body, title="Page not found | Facthem", description="Page not found.",
                                          canonical=C.BASE_URL + "/404.html", robots="noindex"), encoding="utf-8")
+
 
 def placeholder(rel, title, active, text):
     body = (f'<main class="page page-narrow" id="main"><header class="page-head"><h1>{esc(title)}</h1>'
@@ -1060,13 +1076,22 @@ def seo_files():
                                     f"Sitemap: {C.BASE_URL}/sitemap.xml\n")
     (OUT / "llms.txt").write_text(
         "# Facthem EU\n\n> Independent fact-checker of the European Parliament. Every verifiable claim MEPs make in plenary is "
-        "checked against official data and sources, with a verdict (Confirmed, Confirmed with nuance, Overstated, Understated, "
+        "checked against official data and sources, with a verdict (Confirmed, Confirmed with nuance, Overestimated, Underestimated, "
         "False, Unverifiable), a confidence score and the sources used. Verifications are produced by an automated AI process.\n\n"
         "## Pages\n- [Latest sitting](https://facthem.eu/): claims from the most recent plenary\n"
         "- [MEPs](https://facthem.eu/meps.html): all 720 MEPs with pay, committees and claims\n"
         "- [Countries](https://facthem.eu/countries.html): MEPs per member state\n"
         "- [MEP salary](https://facthem.eu/mep-salary.html): MEP pay and allowances, official figures\n"
-        "- [Methodology](https://facthem.eu/methodology.html)\n- [Sitemap](https://facthem.eu/sitemap.xml)\n")
+        "- [Methodology](https://facthem.eu/methodology.html)\n- [Full methodology, plain text](https://facthem.eu/llms-full.txt)\n- [Sitemap](https://facthem.eu/sitemap.xml)\n")
+    # = facthem.es llms-full.txt: the methodology and the verdict definitions in plain text
+    src = _inner((REPO / "content" / "methodology.html").read_text(encoding="utf-8"), "legal-page")
+    txt = re.sub(r"<h2>(.*?)</h2>", lambda m: "\n## " + re.sub(r"<.*?>", "", m.group(1)).strip() + "\n", src, flags=re.S)
+    txt = re.sub(r"</(p|li|tr|h3)>", "\n", txt)
+    txt = html.unescape(re.sub(r"<[^>]+>", " ", txt))
+    txt = "\n".join(" ".join(l.split()) for l in txt.splitlines())
+    txt = re.sub(r"\n{3,}", "\n\n", txt).strip()
+    verdicts = "\n".join(f"- {v[2]}: {C.VERDICT_WHAT[v[0]]}" for v in C.VERDICTS)
+    (OUT / "llms-full.txt").write_text(f"# Facthem EU: methodology\n\n## Verdicts\n{verdicts}\n\n{txt}\n", encoding="utf-8")
 
 
 # ── Assets ────────────────────────────────────────────────────────────────────

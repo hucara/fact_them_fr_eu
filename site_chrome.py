@@ -53,8 +53,8 @@ T = STRINGS
 VERDICTS = [
     ("CONFIRMED",             "Confirmed",      "Confirmed",              "✓", "var(--v-ok)"),
     ("CONFIRMED_WITH_NUANCE", "With nuance",    "Confirmed with nuance",  "≈", "var(--v-matiz)"),
-    ("OVERESTIMATED",         "Overstated",     "Overstated",             "↑", "var(--v-sobre)"),
-    ("UNDERESTIMATED",        "Understated",    "Understated",            "↓", "var(--v-sub)"),
+    ("OVERESTIMATED",         "Overestimated",  "Overestimated",             "↑", "var(--v-sobre)"),
+    ("UNDERESTIMATED",        "Underestimated", "Underestimated",            "↓", "var(--v-sub)"),
     ("FALSE",                 "False",          "False",                  "✕", "var(--v-falso)"),
     ("UNVERIFIABLE",          "Unverifiable",   "Unverifiable",           "?", "var(--v-nv)"),
 ]

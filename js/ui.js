@@ -28,8 +28,8 @@ window.FT = (() => {
   const V = [
     { k: 'CONFIRMED', l: 'Confirmed', long: 'Confirmed', i: '✓', c: 'var(--v-ok)' },
     { k: 'CONFIRMED_WITH_NUANCE', l: 'With nuance', long: 'Confirmed with nuance', i: '≈', c: 'var(--v-matiz)' },
-    { k: 'OVERESTIMATED', l: 'Overstated', long: 'Overstated', i: '↑', c: 'var(--v-sobre)' },
-    { k: 'UNDERESTIMATED', l: 'Understated', long: 'Understated', i: '↓', c: 'var(--v-sub)', hatch: true },
+    { k: 'OVERESTIMATED', l: 'Overestimated', long: 'Overestimated', i: '↑', c: 'var(--v-sobre)' },
+    { k: 'UNDERESTIMATED', l: 'Underestimated', long: 'Underestimated', i: '↓', c: 'var(--v-sub)', hatch: true },
     { k: 'FALSE', l: 'False', long: 'False', i: '✕', c: 'var(--v-falso)' },
     { k: 'UNVERIFIABLE', l: 'Unverifiable', long: 'Unverifiable', i: '?', c: 'var(--v-nv)' },
   ];
