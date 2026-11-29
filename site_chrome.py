@@ -162,6 +162,63 @@ def share_text(name, party, text, verdict, verb=T["said"]):
     return f'🔍 {who} {verb}: "{t}"\n{VERDICT_EMOJI.get(k, "🔍")} {VK[k][2]}'
 
 
+# ── X (Twitter) share = facthem.es site_chrome.tweet_text (the session thread's rules),
+# mirrored by tweetTextOf in js/ui.js: who, @handle, group as a hashtag, the claim in
+# quotes, verdict line, topic/region hashtags, link. When it doesn't fit 280, drop
+# "said", then the group, then the handle, then the hashtags; cut the claim last.
+TOPIC_HASHTAGS = {
+    "economy": ["#Economy", "#EU"], "health": ["#Health"], "housing": ["#Housing"], "migration": ["#Migration"],
+    "environment": ["#Climate", "#Environment"], "energy": ["#Energy"], "defence": ["#Defence"],
+    "social_policy": ["#SocialPolicy"], "justice_and_corruption": ["#RuleOfLaw"], "industry_and_labour": ["#Jobs"],
+    "international_relations": ["#ForeignPolicy"], "transport": ["#Transport"], "agriculture": ["#Agriculture"],
+    "equality": ["#Equality"], "human_rights": ["#HumanRights"], "internal_affairs": ["#HomeAffairs"], "trade": ["#Trade"],
+}
+_HASHTAG_DROP = re.compile(r"[^0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ_]")
+_REGION_SKIP = {"", "not specified", "no especificado", "eu", "european union", "europe", "unión europea"}
+_REGION_STOP = {"of", "the", "and"}
+TWEET_BUDGET = 280 - 6 - len(" via @facthem_eu")
+
+
+def _hashtag(s):
+    t = _HASHTAG_DROP.sub("", s or "")
+    return f"#{t}" if t else ""
+
+
+def region_hashtag(geo):
+    raw = re.sub(r"\(.*?\)", "", geo or "").strip()
+    if raw.lower() in _REGION_SKIP:
+        return ""
+    words = [w for w in raw.split() if w.lower() not in _REGION_STOP]
+    return _hashtag("".join(w[:1].upper() + w[1:] for w in words))
+
+
+def x_len(s):
+    s = re.sub(r"https?://\S+", "u" * 23, s)
+    return sum(2 if ord(ch) > 0xFFFF else 1 for ch in s)
+
+
+def tweet_text(name, party, handle, text, verdict, tema, geo, url):
+    k = verdict_key(verdict)
+    emoji, label = VERDICT_EMOJI.get(k, "🔍"), VK[k][2]
+    tags = " ".join(t for t in [*TOPIC_HASHTAGS.get(str(tema or "").lower(), []), region_hashtag(geo)] if t)
+    footers = [f'"\n{emoji} {label}\n' + (f"{tags}\n" if tags else "") + url]
+    if tags:
+        footers.append(f'"\n{emoji} {label}\n' + url)
+    who = name or T["an_mep"]
+    pt = f" ({_hashtag(party) or party})" if party else ""
+    h = f" (@{handle})" if handle else ""
+    text = str(text or "").strip()
+    heads = ([f'🔍 {who}{h}{pt} said: "', f'🔍 {who}{h}{pt}: "', f'🔍 {who}{h}: "'] if handle else []) \
+        + [f'🔍 {who}{pt} said: "', f'🔍 {who}{pt}: "']
+    for footer in footers:
+        for head in heads:
+            if x_len(head + text + footer) <= TWEET_BUDGET:
+                return head + text + footer
+    head, footer = heads[1 if handle else -1], footers[-1]
+    room = TWEET_BUDGET - x_len(head) - x_len(footer) - 1
+    return head + text[:max(0, room)].rstrip() + "…" + footer
+
+
 # ── Assets ────────────────────────────────────────────────────────────────────
 @lru_cache(maxsize=None)
 def _hash(rel):
@@ -193,15 +250,19 @@ def vtag(key, cls=""):
             f'{esc(long_)}</span>')
 
 
-def share(url, text, label=""):
+def share(url, text, label="", tweet=None):
+    """`tweet` (already holding the link) is the X text; WhatsApp and Telegram get `text`
+    and the link (= facthem.es share())."""
     u, t = quote(url, safe="!'()*"), quote(text, safe="!'()*")
+    x_href = (f"https://twitter.com/intent/tweet?text={quote(tweet, safe=chr(33)+chr(39)+'()*')}&amp;via=facthem_eu" if tweet
+              else f"https://twitter.com/intent/tweet?text={t}&amp;url={u}&amp;via=facthem_eu")
     has = " has-label" if label else ""
     return (f'<div class="share"><button type="button" class="share-btn{has}" aria-haspopup="true" '
             f'aria-expanded="false" aria-label="{T["share"]}" data-url="{esc(url)}" data-text="{esc(text)}">'
             f'{ICON_SHARE}{label}</button>'
             f'<div class="share-pop" role="menu" hidden>'
             f'<button type="button" role="menuitem" data-copy="{esc(url)}">{T["copy_link"]}</button>'
-            f'<a role="menuitem" href="https://twitter.com/intent/tweet?text={t}&amp;url={u}&amp;via=facthem_eu" target="_blank" rel="noopener">X</a>'
+            f'<a role="menuitem" href="{x_href}" target="_blank" rel="noopener">X</a>'
             f'<a role="menuitem" href="https://api.whatsapp.com/send?text={t}%0A{u}" target="_blank" rel="noopener">WhatsApp</a>'
             f'<a role="menuitem" href="https://t.me/share/url?url={u}&amp;text={t}" target="_blank" rel="noopener">Telegram</a>'
             f'</div></div>')
@@ -240,6 +301,7 @@ def card(c, *, with_who=True, index=0):
     meta = esc(topic_label(c.get("tema"))) + (f" · {esc(c['geo'])}" if c.get("geo") else "")
     url = c["url"]
     abs_url = url if url.startswith("http") else BASE_URL + url
+    tweet = tweet_text(name, party, c.get("handle"), c.get("text"), c.get("verdict"), c.get("tema"), c.get("geo"), abs_url)
     head = (f'<article class="card in" style="--c:{color};--i:{min(index, 18)}" data-id="{esc(c.get("id", ""))}" '
             f'data-v="{k}" data-t="{esc(c.get("tema") or "")}" data-g="{esc(c.get("group") or "")}" '
             f'data-c="{esc(c.get("country") or "")}">{vtag(k)}'
@@ -248,10 +310,10 @@ def card(c, *, with_who=True, index=0):
         photo = (f'<img class="avatar" src="{esc(c["photo"])}" alt="" loading="lazy" width="28" height="28" />'
                  if c.get("photo") else '<span class="avatar" aria-hidden="true"></span>')
         return (f'{head}<div class="who">{photo}<span class="who-name">{esc(name)}</span>'
-                f'<span class="who-party">{esc(party)}</span>{share(abs_url, st)}</div>'
+                f'<span class="who-party">{esc(party)}</span>{share(abs_url, st, tweet=tweet)}</div>'
                 f'<div class="card-meta">{meta}</div></article>')
     return (f'{head}<div class="who"><span class="card-meta-inline">{meta}</span>'
-            f'{share(abs_url, st)}</div></article>')
+            f'{share(abs_url, st, tweet=tweet)}</div></article>')
 
 
 def crumbs(*items):

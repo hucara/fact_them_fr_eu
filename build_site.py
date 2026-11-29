@@ -384,6 +384,7 @@ def claim_page(c, by_sitting):
         {"@type": "ListItem", "position": 2, "name": m["name"], "item": C.BASE_URL + m["url"]},
         {"@type": "ListItem", "position": 3, "name": f"«{BC._truncate_words(c['text'], 60)}»"}]}
     st = C.share_text(m["name"], gname, c["text"], k)
+    tweet = C.tweet_text(m["name"], gname, "", c["text"], k, c["tema"], c["geo"], abs_url)
     photo = f'<img class="c-photo" src="{m["photo"]}" alt="{esc(m["name"])}" width="120" height="148" />'
     party_html = "".join(f'<span class="who-party">{esc(b)}</span>' for b in (gname, C.flag(m["country"]) + " " + m["country"] if m["country"] else "") if b)
     date_html = f'<span class="who-party"><time datetime="{s["fecha"]}">{dshort(s["fecha"])}</time></span>'
@@ -429,7 +430,7 @@ def claim_page(c, by_sitting):
 {nav}
 <article>
 <header class="c-head" style="--vc:{color}">
-<div class="p-pic">{photo}{C.share(abs_url, st, '<span>Share</span>')}</div>
+<div class="p-pic">{photo}{C.share(abs_url, st, '<span>Share</span>', tweet=tweet)}</div>
 <div>
 <div class="c-who"><a href="{m['url']}">{esc(m['name'])}</a>{party_html}{date_html}</div>
 <h1 class="c-claim" title="{esc(c['orig'])}">{esc(c['text'])}</h1>
