@@ -695,8 +695,8 @@ def home(sittings, meps, n_claims_total):
     hero = (
         '<section class="hero" aria-labelledby="hero-title"><div class="hero-art" aria-hidden="true">'
         '<img src="/assets/portada.webp" alt="" fetchpriority="high" /></div><div class="hero-inner">'
-        '<p class="eyebrow">European Parliament fact-checker</p><h1 id="hero-title" class="logo">Facthem EU</h1>'
-        '<p class="hero-sub">What MEPs say, checked against the data, and what they earn.<br><strong>Truly neutral.</strong></p>'
+        '<p class="eyebrow">Parliamentary fact-checker</p><h1 id="hero-title" class="logo">Facthem EU</h1>'
+        '<p class="hero-sub">Fact-checks and salaries of the European Parliament.<br><strong>Truly neutral.</strong></p>'
         '<div class="hero-ctas"><a class="btn btn-primary" href="#session">See the latest sitting <span aria-hidden="true">→</span></a>'
         '<a class="btn btn-ghost" href="/methodology.html">How we check</a></div>'
         f'<dl class="hero-stats"><div><dt>Claims checked</dt><dd data-count="{n_claims_total}">{n_claims_total:,}</dd></div>'
