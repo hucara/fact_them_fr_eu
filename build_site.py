@@ -530,10 +530,11 @@ def profile_page(m):
     total = len(claims)
     falsos = sum(c["v"] == "FALSE" for c in claims)
     if m["is_mep"]:
-        title = f"{m['name']} MEP: salary and fact-checked claims | Facthem"
-        desc = (f"{m['name']} ({g[0]}, {m['country']}), Member of the European Parliament: salary "
-                f"{C.eur(C.PAY['gross_month'])} a month, {C.eur(C.PAY['gross_month'] * 12)} a year. "
-                + (f"{plural(total, 'fact-checked claim')}" + (f", {falsos} false." if falsos else ".") if total else "Committees and roles."))
+        title = f"{m['name']} — salary and fact-checked claims | Facthem"
+        desc = (f"European Parliament salary of {m['name']} ({g[0]}): monthly salary {C.eur(C.PAY['gross_month'], 2)} "
+                f"and yearly salary {C.eur(C.PAY['gross_month'] * 12)}. "
+                + (f"{plural(total, 'claim')} fact-checked by Facthem." + (f" {falsos} false." if falsos else "")
+                   if total else "Committees and roles."))
         role = f"MEP for {m['country']}" if eu_country else "Member of the European Parliament"
     else:
         title = f"{m['name']}: fact-checked claims in the European Parliament | Facthem"
@@ -717,9 +718,9 @@ def home(sittings, meps, n_claims_total):
                           "sameAs": ["https://x.com/facthem_eu", "https://www.tiktok.com/@facthem_eu", "https://www.youtube.com/@facthem_eu"]}}
     doc("index.html", body=body, active="sittings", body_class="home", scripts=("js/ui.js", "js/home.js", "js/mist.js"),
         extra=f"<script>{C.REDIRECT_JS}</script><link rel=\"preload\" as=\"image\" href=\"/assets/portada.webp\" fetchpriority=\"high\" />",
-        title="Facthem EU — What MEPs say, fact-checked, and what they earn",
-        description=("We fact-check what Members of the European Parliament say in plenary, claim by claim, with sources. "
-                     "Plus every MEP's salary, committees and record."), jsonld=(site,))
+        title="Facthem EU — salaries and fact-checks of European Parliament politicians",
+        description=("Fact-checked claims and public salaries of European Parliament politicians: monthly salary, "
+                     "yearly salary and allowances of MEPs."), jsonld=(site,))
 
 
 def sitting_page(s, sittings):
@@ -978,9 +979,10 @@ def statistics_page(claims, meps, dash):
             f'<script type="application/json" id="stats-data">{data}</script>')
     n = dash.get("total_claims") or len(claims)
     doc("statistics.html", body=body, active="statistics", scripts=("js/ui.js", "js/stats.js"),
-        title="European Parliament fact-check statistics | Facthem",
-        description=(f"{n:,} MEP claims fact-checked: the group and the MEP with the most false claims, the most "
-                     "contested topics, truth rate and more."))
+        title="Statistics of the European Parliament fact-checks | Facthem",
+        description=(f"{n:,} claims fact-checked in {dash.get('total_sessions') or len({c['sitting']['id'] for c in claims})} "
+                     "European Parliament sittings: which group and which politician pile up the most falsehoods, "
+                     "exaggerations and half-truths, by topic and by sitting."))
 
 def _inner(src, cls):
     """Content of the old page's <div class="{cls}"> up to the footer, minus its chrome."""
