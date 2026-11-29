@@ -30,6 +30,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 OUT = REPO / "_site"
 ROLES_PATH = REPO / "data" / "mep_roles.json"
+DEFAULT_PHOTO = "/assets/person.svg"
 
 sys.path.insert(0, str(REPO))
 import site_chrome as C  # noqa: E402
@@ -183,11 +184,18 @@ def mep_record(p):
     party = p.get("partido") or ""
     slug = BC.slugify_politician(p["nombre_completo"], party or p.get("grupo_parlamentario") or "")
     ep = p.get("ep_id")
+    # Placeholders the pipeline stores for unknown values ('Not determined', 'Government role')
+    # are not shown; the slug above still uses the raw values, so URLs don't move.
+    if party.strip().lower() in BC.GROUP_UNKNOWN:
+        party = ""
+    country = p.get("country") or p.get("circunscripcion") or ""
+    if country.strip().lower() in ("government role", "cargo de gobierno", "not determined", "no determinado"):
+        country = ""
     return {
         "id": p["id"], "name": BC.format_nombre(p["nombre_completo"]), "full": p["nombre_completo"],
         "sort": (p.get("apellidos") or p["nombre_completo"]).lower(),
         "party": party, "group": "" if commission else group, "commission": commission,
-        "country": p.get("country") or p.get("circunscripcion") or "", "ep_id": ep, "slug": slug,
+        "country": country, "ep_id": ep, "slug": slug,
         "url": f"/politician/{slug}.html", "photo": f"/assets/photos/{ep}.jpg" if ep else "",
         "active": bool(p.get("activo")), "claims": [],
         "is_mep": bool(ep) and not commission,
@@ -208,10 +216,13 @@ def attach_mep_data(meps):
     roles = json.loads(ROLES_PATH.read_text()) if ROLES_PATH.exists() else {"meps": {}, "orgs": {}}
     have = 0
     for m in meps:
-        if m["photo"] and (REPO / m["photo"].lstrip("/")).exists():
+        # No official photo (Commissioners, guests, a missing file): a neutral silhouette.
+        # It stays out of og:image, the Person JSON-LD and the EP photo credit.
+        m["has_photo"] = bool(m["photo"]) and (REPO / m["photo"].lstrip("/")).exists()
+        if m["has_photo"]:
             have += 1
         else:
-            m["photo"] = ""
+            m["photo"] = DEFAULT_PHOTO
         rows = []
         for x in ([] if m["commission"] else roles["meps"].get(str(m["ep_id"]), [])):
             o = roles["orgs"].get(x["org"], {"abbr": "", "name": x["org"]})
@@ -441,7 +452,7 @@ def claim_page(c, sitting, by_sitting_mep):
     cr["itemReviewed"]["author"]["jobTitle"] = "Member of the European Parliament" if not m["commission"] else "European Commission"
     doc(f"claim/{c['slug']}.html", body=body, active="sittings", scripts=("js/ui.js", "js/filters.js"),
         title=f"Fact check: {m['name']} — “{c['text'][:70]}{'…' if len(c['text']) > 70 else ''}” | Facthem",
-        description=lead[:300], og_type="article", og_image=C.BASE_URL + m["photo"] if m["photo"] else C.DEFAULT_OG_IMAGE,
+        description=lead[:300], og_type="article", og_image=C.BASE_URL + m["photo"] if m["has_photo"] else C.DEFAULT_OG_IMAGE,
         jsonld=(cr, bc))
 
 
@@ -495,13 +506,13 @@ def profile_page(m):
             f'<p class="p-role muted">{role}</p></div></header>'
             f'<div class="sums">{sum_claims}{pay}</div>{committees_html(m)}{claims_sec}'
             f'<p class="p-links">{" · ".join(links)}</p>'
-            f'{"<p class=caption>Photo: © European Union – EP</p>" if m["photo"] else ""}</main>')
+            f'{"<p class=caption>Photo: © European Union – EP</p>" if m["has_photo"] else ""}</main>')
     person = {"@context": "https://schema.org", "@type": "Person", "@id": abs_url + "#person", "name": m["name"], "url": abs_url,
               "jobTitle": role,
               "memberOf": [x for x in ({"@type": "Organization", "name": g[1]} if m["group"] else None,
                                        {"@type": "PoliticalParty", "name": m["party"]} if m["party"] else None) if x],
               **({"nationality": {"@type": "Country", "name": m["country"]}} if m["country"] else {}),
-              **({"image": C.BASE_URL + m["photo"]} if m["photo"] else {}),
+              **({"image": C.BASE_URL + m["photo"]} if m["has_photo"] else {}),
               **({"sameAs": [ep_url]} if ep_url else {})}
     if not m["is_mep"]:
         title = f"{m['name']}: fact-checked claims in the European Parliament | Facthem"
@@ -512,7 +523,7 @@ def profile_page(m):
                 + (f"{plural(len(claims), 'claim')} fact-checked, {bad_share(claims)}% false or overstated."
                    if claims else "Committees, roles and every fact-checked claim."))
     doc(f"politician/{m['slug']}.html", body=body, active="meps", scripts=("js/ui.js", "js/filters.js"),
-        title=title, description=desc, og_image=C.BASE_URL + m["photo"] if m["photo"] else C.DEFAULT_OG_IMAGE,
+        title=title, description=desc, og_image=C.BASE_URL + m["photo"] if m["has_photo"] else C.DEFAULT_OG_IMAGE,
         jsonld=(person, bc))
 
 
@@ -549,7 +560,7 @@ def home(sittings, meps, n_claims_total):
     hero = (
         '<section class="hero" aria-labelledby="hero-title"><div class="hero-art" aria-hidden="true">'
         '<img src="/assets/portada.webp" alt="" fetchpriority="high" /></div><div class="hero-inner">'
-        '<p class="eyebrow">European Parliament fact-checker</p><h1 id="hero-title" class="logo">Facthem</h1>'
+        '<p class="eyebrow">European Parliament fact-checker</p><h1 id="hero-title" class="logo">Facthem EU</h1>'
         '<p class="hero-sub">What MEPs say, checked against the data.<br><strong>What they earn, in the open.</strong></p>'
         '<div class="hero-ctas"><a class="btn btn-primary" href="#session">See the latest sitting <span aria-hidden="true">→</span></a>'
         '<a class="btn btn-ghost" href="/meps.html">Find your MEP</a>'
@@ -907,7 +918,7 @@ def seo_files():
 ASSETS = ["css/site.css", "css/eu.css", "js/ui.js", "js/filters.js", "js/directory.js", "js/stats.js", "js/doc.js",
           "assets/portada.webp", "assets/favicon.ico", "assets/favicon-16x16.png", "assets/favicon-32x32.png",
           "assets/apple-touch-icon.png", "assets/android-chrome-192x192.png", "assets/android-chrome-512x512.png",
-          "assets/site.webmanifest", "CNAME"]
+          "assets/site.webmanifest", "assets/person.svg", "CNAME"]
 
 
 def copy_assets():

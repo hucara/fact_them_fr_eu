@@ -17,11 +17,8 @@
   --logo: linear-gradient(135deg, #f3d77e 0%, #c99a1e 100%);
 }
 .btn-primary:hover { background: #fff8e6; }
-.wordmark { display: inline-flex; align-items: baseline; gap: 6px; text-decoration: none; }
-.wm-eu {
-  font-size: 10px; font-weight: 800; letter-spacing: .12em; padding: 2px 5px 1px; border-radius: 4px;
-  -webkit-text-fill-color: var(--accent-ink); background: var(--accent); transform: translateY(-3px);
-}
+.wordmark { text-decoration: none; white-space: nowrap; }
+
 /* The EU hero is not mirrored: Justice already faces left in portada.webp */
 .hero-art img, .hero-art img:is(*) { transform: none; animation-name: settle-eu;
   -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 28%, #000 70%, transparent 100%);

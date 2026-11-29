@@ -294,7 +294,7 @@ def topbar(active=""):
     return (
         f'<a class="skip" href="#main">{T["skip"]}</a>'
         '<header class="topbar" id="topbar">'
-        f'<a class="wordmark" href="/" aria-label="{T["home_label"]}">Facthem<span class="wm-eu">EU</span></a>'
+        f'<a class="wordmark" href="/" aria-label="{T["home_label"]}">Facthem EU</a>'
         f'<nav class="nav" aria-label="{T["nav_main"]}">{links}<span class="nav-ink" aria-hidden="true"></span></nav>'
         f'<div class="topbar-right">{_psearch("psearch-top")}'
         f'<button type="button" class="menu-btn" aria-expanded="false" aria-controls="mnav" aria-label="{T["menu"]}">'
@@ -306,7 +306,7 @@ def topbar(active=""):
 def footer():
     return (
         '<footer class="footer"><div class="footer-inner">'
-        '<span class="wordmark">Facthem<span class="wm-eu">EU</span></span>'
+        '<span class="wordmark">Facthem EU</span>'
         f'<nav aria-label="{T["nav_foot"]}">'
         '<a href="/methodology.html">Methodology</a><a href="/mep-salary.html">MEP salary</a>'
         '<a href="/archive.html">Archive</a><a href="/blog.html">Blog</a>'
