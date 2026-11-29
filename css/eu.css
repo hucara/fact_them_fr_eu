@@ -25,29 +25,12 @@
           mask-image: linear-gradient(to right, transparent 0%, #000 28%, #000 70%, transparent 100%); }
 @keyframes settle-eu { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: scale(1); } }
 
-/* Mobile menu: search on top */
-.mnav .psearch { margin: 4px 0 10px; }
-.mnav .psearch-box { width: 100%; }
-
 /* Profile */
-.p-role { margin: 4px 0 0; font-size: 13px; }
-.p-meta a, .p-links a { color: var(--text-2); text-decoration: none; border-bottom: 1px solid var(--line-2); }
-.p-meta a:hover, .p-links a:hover { color: var(--text); border-color: var(--accent); }
-.p-links { margin: 28px 0 4px; font-size: 13px; color: var(--muted); }
-.caption { font-size: 11px; color: var(--muted); }
-.p-roles { margin-top: 28px; }
-.p-roles h3 { margin: 0 0 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.roles-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; }
-.roles-cols > .side-note { grid-column: 1 / -1; margin: 0; }
-.roles li { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; align-items: baseline; }
-.role-k { font-size: 11px; font-weight: 600; color: var(--accent); letter-spacing: .02em; }
-.roles abbr { text-decoration: none; font-weight: 600; color: var(--text); }
-.s-group { margin: 22px 0 0; }
-.s-group-h { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
-.s-group-h a { color: var(--text-2); text-decoration: none; }
-.s-group-h a:hover { color: var(--text); }
+
+.p-meta a, 
+.p-meta a:hover, 
+
 .sums-1 { grid-template-columns: 1fr; }
-.c-what { margin: 10px 0 0; font-size: 13px; }
 
 /* Hubs */
 .hub-lede { max-width: 70ch; }
@@ -83,20 +66,12 @@
 .faq p { margin: 0 0 16px; color: var(--text-2); max-width: 70ch; }
 
 @media (max-width: 720px) {
-  .roles-cols { grid-template-columns: 1fr; }
+  
   .hub-stats div { min-width: calc(50% - 6px); flex: 1; }
 }
 
-/* Claim page: the one-sentence summary an LLM or a reader can quote */
-.c-quote { margin: 0 0 24px; padding: 12px 14px; border-left: 2px solid var(--accent); background: var(--bg-2);
-  border-radius: 0 var(--r-sm) var(--r-sm) 0; font-size: 13px; color: var(--text-2); }
-
 /* Statistics + methodology */
-.st-table td, .st-table th { vertical-align: middle; }
-.st-table a { color: var(--text); text-decoration: none; }
-.st-table a:hover { text-decoration: underline; }
-.st-bar { width: 32%; }
-.st-bar .mini-stack { height: 6px; }
+
 .verdict-key { list-style: none; padding: 0; margin: 28px 0 0; display: grid; gap: 10px; font-size: 15px; }
 .verdict-key .vtag { margin-right: 8px; }
 
@@ -119,8 +94,3 @@
 .arch-mep li a:hover { color: var(--text); text-decoration: underline; }
 .arch-mep .vtag { transform: scale(.85); transform-origin: left center; margin-right: 2px; }
 
-/* Statistics: cards first (facthem.es .sgrid), breakdown tables after */
-.st-more { margin: 64px auto 0; padding-top: 32px; border-top: 1px solid var(--line); }
-.st-more-h { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
-.sc-value a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--line-2); }
-.sc-value a:hover { border-color: var(--accent); }

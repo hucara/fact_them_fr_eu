@@ -100,11 +100,11 @@
     <div class="sgrid">
       ${card('Group with most claims', esc(group(d('top_partido_claims').name) || '-'), `${num(d('top_partido_claims').count)} claims in total`, false, 'The political group that has made the most claims in total.',
         monthRow(mGroup, esc(group(mGroup?.name)), `${num(mGroup?.count)} claims`))}
-      ${card('MEP with most claims', pol('top_politico_claims'), `${num(d('top_politico_claims').count)} claims in total`, false, 'The MEP who has made the most claims in total.',
+      ${card('Politician with most claims', pol('top_politico_claims'), `${num(d('top_politico_claims').count)} claims in total`, false, 'The politician who has made the most claims in total.',
         monthRow(mPol, polObj(mPol), `${num(mPol?.count)} claims`))}
       ${card('Most frequent topic', esc(topic(d('top_tema').name)), `${num(d('top_tema').count)} mentions`, false, 'The topic with the most claims made about it.',
         monthRow(mTema, esc(topic(mTema?.name)), `${num(mTema?.count)} mentions`))}
-      ${dual('MEP with most false claims', 'top_politico_falso', 'false or misleading', true, 'false', 'The MEP with the most claims verified as false or misleading.')}
+      ${dual('Politician with most false claims', 'top_politico_falso', 'false or misleading', true, 'false', 'The politician with the most claims verified as false or misleading.')}
       ${groupDual('Group with most false claims', 'top_partido_falso', 'false or misleading', 'top_partido_falso_tasa', true, 'The group with the most claims verified as false or misleading.')}
       ${breakdown('Falsehood rate', `${pct(s.incorrecto_rate_global, incorrectos)}%`, `${num(incorrectos)} of ${num(total)} claims wrong`, [
         { label: 'False', count: falsos, pct: pct(s.falso_rate_global, falsos) },
@@ -113,33 +113,33 @@
       ], 'Combines false, overstated and understated claims over the total number of claims.')}
       ${card('Most contested topic', esc(topic(d('top_tema_falso').name)), `${num(d('top_tema_falso').count)} false claims`, true, 'The topic where the most false claims have been found.',
         monthRow(mTemaF, esc(topic(mTemaF?.name)), `${num(mTemaF?.count)} false claims`))}
-      ${dual('The Master of Evasion', 'top_politico_nv', 'unverifiable claims', false, 'unverifiable', 'The MEP who makes the most claims that cannot be checked for lack of concrete data.')}
+      ${dual('The Master of Evasion', 'top_politico_nv', 'unverifiable claims', false, 'unverifiable', 'The politician who makes the most claims that cannot be checked for lack of concrete data.')}
       ${card('Truth rate', `${pct(s.confirmado_rate_global, confirm)}%`, `${num(confirm)} of ${num(total)} claims`, false, 'Share of claims verified as completely true.',
         monthRow(mConf, `${Math.round((mConf?.rate || 0) * 100)}%`, `${num(mConf?.count)} of ${num(mConf?.total)} claims`))}
       ${groupDual('Most confirmed group', 'top_partido_confirmado', 'confirmed', 'top_partido_confirmado_tasa', false, 'The group with the most claims verified as completely true.')}
       ${groupDual('Most slippery group', 'top_partido_nv', 'unverifiable claims', 'top_partido_nv_tasa', false, 'The group that makes the most claims that cannot be checked.')}
-      ${card('The Mother of All Hoaxes', esc(topic(tfr.name)), `${Math.round((tfr.rate || 0) * 100)}% false`, true, 'The topic where MEPs lie most brazenly, in proportion.',
+      ${card('The Mother of All Hoaxes', esc(topic(tfr.name)), `${Math.round((tfr.rate || 0) * 100)}% false`, true, 'The topic where politicians lie most brazenly, in proportion.',
         monthRow(mTfr, esc(topic(mTfr?.name)), `${Math.round((mTfr?.rate || 0) * 100)}% false`))}
-      ${dual('The Grand Nuancer', 'top_politico_matiz', 'confirmed with nuance', false, 'confirmed with nuance', 'The MEP who most often says something true… with an important "but".')}
+      ${dual('The Grand Nuancer', 'top_politico_matiz', 'confirmed with nuance', false, 'confirmed with nuance', 'The politician who most often says something true… with an important "but".')}
       ${groupDual('The "yes, but…" group', 'top_partido_matiz', 'confirmed with nuance', 'top_partido_matiz_tasa', false, 'The group that piles up the most half-truths.')}
-      ${card('Combo Breaker', cb.value, cb.sub, false, 'The MEP who racked up the most confirmed claims in a single plenary.', eventRows(s.combo_breaker_last_month, 'confirmed'))}
-      ${card('The Loose Cannon', bc.value, bc.sub, true, 'The MEP who strung together the most false claims in a single plenary.', eventRows(s.bocachancla_last_month, 'false claims'))}
-      ${dual('The Chief Exaggerator', 'top_politico_sobre', 'overstated figures', true, 'overstated', 'The MEP who most often inflates real figures to make them sound more dramatic.')}
+      ${card('Combo Breaker', cb.value, cb.sub, false, 'The politician who racked up the most confirmed claims in a single plenary.', eventRows(s.combo_breaker_last_month, 'confirmed'))}
+      ${card('The Loose Cannon', bc.value, bc.sub, true, 'The politician who strung together the most false claims in a single plenary.', eventRows(s.bocachancla_last_month, 'false claims'))}
+      ${dual('The Chief Exaggerator', 'top_politico_sobre', 'overstated figures', true, 'overstated', 'The politician who most often inflates real figures to make them sound more dramatic.')}
       ${groupDual('The Inflated Figures Group', 'top_partido_sobre', 'overstatements', 'top_partido_sobre_tasa', true, 'The group that most often overstates figures that are really smaller.')}
       ${groupDual('The Massaged Numbers Group', 'top_partido_subest', 'understatements', 'top_partido_subest_tasa', true, 'The group that most often plays down real figures.')}
-      ${card('The Armchair Expert', pol('top_politico_cunado'), `${num(cun.count)} topics · ${Math.round((cun.rate || 0) * 100)}% of the total`, false, 'The MEP with an opinion on absolutely everything, like the know-it-all uncle at Christmas.',
+      ${card('The Armchair Expert', pol('top_politico_cunado'), `${num(cun.count)} topics · ${Math.round((cun.rate || 0) * 100)}% of the total`, false, 'The politician with an opinion on absolutely everything, like the know-it-all uncle at Christmas.',
         monthRow(mCun, polObj(mCun), `${num(mCun?.count)} topics · ${Math.round((mCun?.rate || 0) * 100)}% of the total`))}
-      ${dual('The Downplayer', 'top_politico_subest', 'understated figures', true, 'understated', 'The MEP who most often shrinks real figures to make them sound less serious.')}
+      ${dual('The Downplayer', 'top_politico_subest', 'understated figures', true, 'understated', 'The politician who most often shrinks real figures to make them sound less serious.')}
       ${groupInex.name ? card('Group that most exaggerates or downplays', esc(group(groupInex.name)), `${num(groupInex.count)} overstated or understated figures`, false, 'The group with the most overstated or understated claims.') : ''}
       ${(mv.name || mt.name) ? `<article class="sc sc-dual"><h3 class="sc-title">The One-Track Mind</h3><div class="sc-cols">
         <div><span class="sc-k">By volume</span><p class="sc-value">${polObj(mv)}</p>${sub(mv.name ? `${num(mv.count)} claims on ${topic(mv.tema)}` : '-')}</div>
         <div><span class="sc-k">By rate</span><p class="sc-value">${polObj(mt)}</p>${sub(mt.name ? `${Math.round((mt.rate || 0) * 100)}% on ${topic(mt.tema)} · ${num(mt.count)} of ${num(mt.total)} claims` : '-')}</div>
-      </div>${desc('The MEP most obsessed with a single topic.')}</article>` : ''}
+      </div>${desc('The politician most obsessed with a single topic.')}</article>` : ''}
       <article class="sc sc-dual"><h3 class="sc-title">The Master of Empty Words</h3><div class="sc-cols">
         <div><span class="sc-k">By volume</span><p class="sc-value">${polObj(inexVol)}</p>${sub(`${num(inexVol.count)} overstated or understated figures`)}</div>
         <div><span class="sc-k">By rate</span><p class="sc-value">${polObj(inexTasa)}</p>${sub(`${Math.round((inexTasa.rate || 0) * 100)}% over or understated · ${num(inexTasa.count)} of ${num(inexTasa.total)} claims`)}</div>
-      </div>${desc('The MEP with the most overstated or understated claims: figures that are not the real ones.')}</article>
-      ${dual('The Hustler', 'top_politico_descont', 'highly misleading claims', true, 'high potential to mislead', 'The MEP with the most claims that, according to the check, have a high potential to mislead (even when the figure is real).')}
+      </div>${desc('The politician with the most overstated or understated claims: figures that are not the real ones.')}</article>
+      ${dual('The Hustler', 'top_politico_descont', 'highly misleading claims', true, 'high potential to mislead', 'The politician with the most claims that, according to the check, have a high potential to mislead (even when the figure is real).')}
       ${topicsList(temas)}
       ${list('Claims by group', porGrupo, 'Total claims recorded for each political group.')}
     </div>`;

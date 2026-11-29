@@ -1,3 +1,4 @@
+/* Ported from facthem.es js/ui.js by tools/port_es_js.py: edit there or in the port table, not here. */
 /* Facthem shared UI (redesign 2026). Loaded on every page, deferred.
 
    window.FT exposes the vocabulary and the markup builders that pages use to
@@ -15,7 +16,7 @@ window.FT = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const fmt = n => new Intl.NumberFormat('en-GB', { useGrouping: 'always', maximumFractionDigits: 2 }).format(n);
-  const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
+  const MES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const fdate = (d, long) => {
     const x = new Date(String(d).slice(0, 10) + 'T12:00:00');
     return long ? x.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -25,34 +26,30 @@ window.FT = (() => {
 
   // ── Vocabulary (= site_chrome.VERDICTS / TEMA_LABELS / PARTY_COLORS) ─────
   const V = [
-    { k: 'CONFIRMADO', l: 'Confirmado', long: 'Confirmado', i: '✓', c: 'var(--v-ok)' },
-    { k: 'CONFIRMADO_CON_MATIZ', l: 'Con matiz', long: 'Confirmado con matiz', i: '≈', c: 'var(--v-matiz)' },
-    { k: 'SOBREESTIMADO', l: 'Sobreestimado', long: 'Sobreestimado', i: '↑', c: 'var(--v-sobre)' },
-    { k: 'SUBESTIMADO', l: 'Subestimado', long: 'Subestimado', i: '↓', c: 'var(--v-sub)', hatch: true },
-    { k: 'IMPRECISO', l: 'Inexacto', long: 'Inexacto', i: '~', c: 'var(--v-impreciso)' },
-    { k: 'DESCONTEXTUALIZADO', l: 'Descontextualizado', long: 'Descontextualizado', i: '⋯', c: 'var(--v-descontext)' },
-    { k: 'FALSO', l: 'Falso', long: 'Falso', i: '✕', c: 'var(--v-falso)' },
-    { k: 'NO_VERIFICABLE', l: 'No verificable', long: 'No verificable', i: '?', c: 'var(--v-nv)' },
+    { k: 'CONFIRMED', l: 'Confirmed', long: 'Confirmed', i: '✓', c: 'var(--v-ok)' },
+    { k: 'CONFIRMED_WITH_NUANCE', l: 'With nuance', long: 'Confirmed with nuance', i: '≈', c: 'var(--v-matiz)' },
+    { k: 'OVERESTIMATED', l: 'Overstated', long: 'Overstated', i: '↑', c: 'var(--v-sobre)' },
+    { k: 'UNDERESTIMATED', l: 'Understated', long: 'Understated', i: '↓', c: 'var(--v-sub)', hatch: true },
+    { k: 'FALSE', l: 'False', long: 'False', i: '✕', c: 'var(--v-falso)' },
+    { k: 'UNVERIFIABLE', l: 'Unverifiable', long: 'Unverifiable', i: '?', c: 'var(--v-nv)' },
   ];
   const VK = Object.fromEntries(V.map(v => [v.k, v]));
-  const verdictKey = r => { const k = String(r || '').trim().toUpperCase().replace(/ /g, '_'); return VK[k] ? k : 'NO_VERIFICABLE'; };
+  const verdictKey = r => { const k = String(r || '').trim().toUpperCase().replace(/ /g, '_'); return VK[k] ? k : 'UNVERIFIABLE'; };
   const WHAT = {
-    CONFIRMADO: 'Los datos respaldan la afirmación.',
-    CONFIRMADO_CON_MATIZ: 'Es esencialmente cierta, pero le falta contexto o precisión.',
-    SOBREESTIMADO: 'La cifra real es menor que la afirmada.',
-    SUBESTIMADO: 'La cifra real es mayor que la afirmada.',
-    IMPRECISO: 'La afirmación contiene datos inexactos.',
-    DESCONTEXTUALIZADO: 'El dato es real, pero sacado de su contexto cambia de sentido.',
-    FALSO: 'Los datos contradicen la afirmación.',
-    NO_VERIFICABLE: 'No hay datos públicos suficientes para comprobarla.',
+    CONFIRMED: 'The data supports the claim.',
+    CONFIRMED_WITH_NUANCE: 'Essentially true, but it lacks context or precision.',
+    OVERESTIMATED: 'The real figure is lower than claimed.',
+    UNDERESTIMATED: 'The real figure is higher than claimed.',
+    FALSE: 'The data contradicts the claim.',
+    UNVERIFIABLE: "There isn't enough public data to check it.",
   };
   const TEMA_LABELS = {
-    agriculture: 'Agricultura', defence: 'Defensa', economy: 'Economía', energy: 'Energía',
-    environment: 'Medio ambiente', equality: 'Igualdad', health: 'Salud', housing: 'Vivienda',
-    human_rights: 'Derechos humanos', industry_and_labour: 'Industria y empleo',
-    internal_affairs: 'Asuntos internos', international_relations: 'Relaciones exteriores',
-    justice_and_corruption: 'Justicia y anticorrupción', migration: 'Migración', other: 'Otros',
-    social_policy: 'Política social', transport: 'Transporte',
+    agriculture: 'Agriculture', defence: 'Defence', economy: 'Economy', energy: 'Energy',
+    environment: 'Environment', equality: 'Equality', health: 'Health', housing: 'Housing',
+    human_rights: 'Human rights', industry_and_labour: 'Industry & jobs',
+    internal_affairs: 'Home affairs', international_relations: 'Foreign affairs',
+    justice_and_corruption: 'Justice & corruption', migration: 'Migration', other: 'Other',
+    social_policy: 'Social policy', transport: 'Transport', trade: 'Trade',
   };
   const temaLabel = t => {
     if (!t) return '';
@@ -61,8 +58,8 @@ window.FT = (() => {
     return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
   };
   const PARTY = {
-    PSOE: '#d9474f', PP: '#3d8fd1', VOX: '#6fb043', SUMAR: '#d8437a', 'EAJ-PNV': '#3f9a5c', ERC: '#e0a63c',
-    BNG: '#79b6de', Podemos: '#8a5fb8', 'EH Bildu': '#3dae9b', 'JxCAT-JUNTS': '#3fb6b0',
+    EPP: '#3d7fd1', 'S&D': '#e0474f', PfE: '#2f4f9a', ECR: '#2aa6d6', Renew: '#f2c230',
+    'Greens/EFA': '#58b04a', 'The Left': '#b5283b', ESN: '#6b4a2e', 'Non-attached': '#8b95a3',
   };
 
   // ── Slugs (= build_claims.slugify / slugify_politician) ──────────────────
@@ -77,9 +74,12 @@ window.FT = (() => {
     return slug ? `${slug}-${shortId}` : shortId;
   }
   // `name` already in "Nombre Apellidos" order (format_nombre).
+  const FOLD_POL = [['á', 'a'], ['à', 'a'], ['ä', 'a'], ['â', 'a'], ['ã', 'a'], ['å', 'a'], ['é', 'e'], ['è', 'e'],
+    ['ë', 'e'], ['ê', 'e'], ['í', 'i'], ['ì', 'i'], ['ï', 'i'], ['î', 'i'], ['ó', 'o'], ['ò', 'o'], ['ö', 'o'], ['ô', 'o'],
+    ['õ', 'o'], ['ú', 'u'], ['ù', 'u'], ['ü', 'u'], ['û', 'u'], ['ñ', 'n'], ['ç', 'c']];
   function slugifyPolitician(name, partido = '') {
-    const s = fold(`${name} ${partido}`.trim().toLowerCase()).replace(/[^a-z0-9\s-]/g, '');
-    return words(s).join('-').replace(/-+/g, '-').replace(/^-+|-+$/g, '') || 'desconocido';
+    const s = FOLD_POL.reduce((a, [x, y]) => a.replaceAll(x, y), `${name} ${partido}`.trim().toLowerCase()).replace(/[^a-z0-9\s-]/g, '');
+    return words(s).join('-').replace(/-+/g, '-').replace(/^-+|-+$/g, '') || 'unknown';
   }
   const formatNombre = full => { const p = String(full || '').split(','); return p.length === 2 ? `${p[1].trim()} ${p[0].trim()}` : String(full || ''); };
   const claimPath = (text, id) => `/claim/${slugifyClaim(text, id)}.html`;
@@ -90,8 +90,8 @@ window.FT = (() => {
   const tag = (key, cls = '') => { const v = VK[verdictKey(key)]; const c = `vtag ${cls}`.trim();
     return `<span class="${c}" style="--c:${v.c}"><span class="vi" aria-hidden="true">${v.i}</span>${esc(v.long)}</span>`; };
   // Share text as on the old site (= site_chrome.share_text).
-  const EMOJI = { CONFIRMADO: '✅', CONFIRMADO_CON_MATIZ: '⚠️', FALSO: '❌', DESCONTEXTUALIZADO: '🟠',
-    IMPRECISO: '🔸', NO_VERIFICABLE: '❓', SOBREESTIMADO: '🟠', SUBESTIMADO: '🟠' };
+  const EMOJI = { CONFIRMED: '✅', CONFIRMED_WITH_NUANCE: '⚠️', FALSE: '❌', UNVERIFIABLE: '❓',
+    OVERESTIMATED: '🟠', UNDERESTIMATED: '🟠' };
   const shareTextOf = (name, party, text, verdict, verb = 'said') => {
     const k = verdictKey(verdict), x = String(text || '').trim();
     const t = x.slice(0, 200) + (x.length > 200 ? '…' : '');
@@ -99,18 +99,16 @@ window.FT = (() => {
   };
   // X share = site_chrome.tweet_text (the session thread's rules); same verdict emoji as shareTextOf.
   const TOPIC_HASHTAGS = {
-    'economía': ['#Economía', '#Datos'], 'sanidad': ['#Sanidad', '#Salud'], 'educación': ['#Educación'],
-    'vivienda': ['#Vivienda'], 'inmigración': ['#Inmigración'], 'medio_ambiente': ['#MedioAmbiente', '#Clima'],
-    'política_social': ['#PolíticaSocial'], 'justicia_y_corrupción': ['#Justicia'], 'seguridad': ['#Seguridad'],
-    'defensa': ['#Defensa'], 'trabajo': ['#Empleo', '#Trabajo'], 'pensiones': ['#Pensiones'],
-    'infraestructuras': ['#Infraestructuras'], 'hacienda': ['#Hacienda', '#Impuestos'],
-    'industria_y_trabajo': ['#Empleo'], 'igualdad': ['#Igualdad'], 'interior': ['#Seguridad'],
-    'relaciones_internacionales': ['#PolíticaExterior'], 'transporte': ['#Transporte'], 'agricultura': ['#Agricultura'],
+    economy: ['#Economy', '#EU'], health: ['#Health'], housing: ['#Housing'], migration: ['#Migration'],
+    environment: ['#Climate', '#Environment'], energy: ['#Energy'], defence: ['#Defence'],
+    social_policy: ['#SocialPolicy'], justice_and_corruption: ['#RuleOfLaw'], industry_and_labour: ['#Jobs'],
+    international_relations: ['#ForeignPolicy'], transport: ['#Transport'], agriculture: ['#Agriculture'],
+    equality: ['#Equality'], human_rights: ['#HumanRights'], internal_affairs: ['#HomeAffairs'], trade: ['#Trade'],
   };
   const HASHTAG_DROP = /[^0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ_]/g;
-  const REGION_SKIP = new Set(['', 'no especificado', 'no especificada', 'sin especificar', 'ue', 'unión europea', 'union europea']);
-  const REGION_STOP = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'el']);
-  const TWEET_BUDGET = 280 - 6 - ' via @facthem_ES'.length;
+  const REGION_SKIP = new Set(['', 'not specified', 'no especificado', 'eu', 'european union', 'europe', 'unión europea']);
+  const REGION_STOP = new Set(['of', 'the', 'and']);
+  const TWEET_BUDGET = 280 - 6 - ' via @facthem_eu'.length;
   const hashtag = s => { const t = String(s || '').replace(HASHTAG_DROP, ''); return t ? `#${t}` : ''; };
   const regionHashtag = geo => {
     const raw = String(geo || '').replace(/\(.*?\)/g, '').trim();
@@ -124,8 +122,8 @@ window.FT = (() => {
     const footers = [`"\n${emoji} ${label}\n` + (tags ? `${tags}\n` : '') + url, ...(tags ? [`"\n${emoji} ${label}\n` + url] : [])];
     const who = name || 'An MEP', pt = party ? ` (${hashtag(party) || party})` : '', h = handle ? ` (@${handle})` : '';
     const t = String(text || '').trim();
-    const heads = [...(handle ? [`🔍 ${who}${h}${pt} ha afirmado: "`, `🔍 ${who}${h}${pt}: "`, `🔍 ${who}${h}: "`] : []),
-      `🔍 ${who}${pt} ha afirmado: "`, `🔍 ${who}${pt}: "`];
+    const heads = [...(handle ? [`🔍 ${who}${h}${pt} said: "`, `🔍 ${who}${h}${pt}: "`, `🔍 ${who}${h}: "`] : []),
+      `🔍 ${who}${pt} said: "`, `🔍 ${who}${pt}: "`];
     for (const footer of footers) for (const head of heads) if (xLen(head + t + footer) <= TWEET_BUDGET) return head + t + footer;
     const head = heads[handle ? 1 : heads.length - 1], footer = footers[footers.length - 1];   // cut: keep the @handle, drop the verb
     const room = TWEET_BUDGET - xLen(head) - xLen(footer) - 1;
@@ -277,7 +275,7 @@ window.FT = (() => {
   const LIVE_STALE_S = 15 * 60;
   async function isLive() {
     if (new URLSearchParams(location.search).get('live') === 'demo') return true;
-    if (location.hostname !== 'facthem.eu') return false;   // R2 CORS allows facthem.es only
+    return false;   // facthem.eu has no live broadcasts
     const one = async key => {
       try {
         const r = await fetch(`${LIVE_BASE}sessions/${key}.json`, { cache: 'no-store' });
@@ -318,7 +316,7 @@ window.FT = (() => {
         .sort((a, b) => (b.k || 0) - (a.k || 0)).slice(0, 8);
       list.innerHTML = items.length ? items.map(p => `<li role="option"><a href="/politician/${esc(p.s)}.html">`
         + (p.f ? `<img src="${esc(p.f)}" alt="" loading="lazy" width="32" height="32" />` : '<span class="ph"></span>')
-        + `<span><span class="nm">${esc(p.n)}</span><span class="mt">${esc(p.p)}${p.c ? ' · ' + esc(p.c) : ''}${p.k ? ` · ${p.k} claims` : ''}</span></span></a></li>`).join('')
+        + `<span><span class="nm">${esc(p.n)}</span><span class="mt">${esc(p.p)}${p.c ? ' · ' + esc(p.c) : ''}${p.k ? ` · ${p.k} claim${p.k === 1 ? '' : 's'}` : ''}</span></span></a></li>`).join('')
         : '<li class="none">No one matches.</li>';
       sel = items.length ? 0 : -1; paint();
       list.hidden = false; input.setAttribute('aria-expanded', 'true');

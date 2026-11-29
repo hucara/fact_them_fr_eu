@@ -29,6 +29,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 OUT = REPO / "_site"
 ROLES_PATH = REPO / "data" / "mep_roles.json"
+# PUBLISH_RULE = fact_them_be services/supabase_sync + pipeline/stats.is_published_verification:
+# a verification is public only with sources and a confidence above this (the verifier caps
+# evidence-floor downgrades to unverifiable at 0.35, and those never reach the site).
+PUBLISH_MIN_CONFIDENCE = 0.35
 DEFAULT_PHOTO = "/assets/person.svg"
 
 sys.path.insert(0, str(REPO))
@@ -74,14 +78,19 @@ def load_sqlite(db_path, n_sittings=0):
         GROUP BY s.id HAVING n > 0 ORDER BY s.fecha DESC LIMIT ?""", (n_sittings or -1,))]
     ids = [s["id"] for s in sittings]
     q = ",".join("?" * len(ids))
-    # latest verification per claim
+    # Latest *published* verification per claim, and only claims that have one (with a
+    # politician): the same set the backend sync pushes to Supabase, so a --db build shows
+    # what the live site shows (PUBLISH_RULE).
+    pub = f"v.fuentes IS NOT NULL AND v.fuentes != '[]' AND COALESCE(v.confidence_score, 0) > {PUBLISH_MIN_CONFIDENCE}"
     claims = [dict(r) for r in con.execute(f"""
         SELECT c.id, c.session_id, c.texto_normalizado, c.texto_original, c.ambito_tematico, c.ambito_geografico,
                c.politician_id, v.resultado, v.confidence_score, v.afirmacion_correcta, v.omisiones, v.errores,
                v.fuentes, v.created_at AS checked
-        FROM claim c LEFT JOIN verification v ON v.claim_id = c.id
-          AND v.created_at = (SELECT MAX(created_at) FROM verification WHERE claim_id = c.id)
-        WHERE c.session_id IN ({q})""", ids)]
+        FROM claim c JOIN verification v ON v.claim_id = c.id AND {pub}
+          AND v.created_at = (SELECT MAX(v2.created_at) FROM verification v2 WHERE v2.claim_id = c.id
+                              AND {pub.replace("v.", "v2.")})
+        WHERE c.session_id IN ({q}) AND c.politician_id IS NOT NULL""", ids)]
+    sittings = [s for s in sittings if any(c["session_id"] == s["id"] for c in claims)]
     pols = {r["id"]: dict(r) for r in con.execute("SELECT * FROM politician")}
     row = con.execute("SELECT stats FROM dashboard_stats ORDER BY updated_at DESC LIMIT 1").fetchone()
     con.close()
@@ -107,14 +116,19 @@ def load_supabase():
     pols = {r["id"]: r for r in page("politician", "id, nombre_completo, apellidos, partido, grupo_parlamentario, "
                                      "circunscripcion, country, ep_id, activo, parliament_code", "politicians")}
     ver = {}
+    published = lambda v: bool(v.get("fuentes") and v["fuentes"] != "[]") and (v.get("confidence_score") or 0) > PUBLISH_MIN_CONFIDENCE  # noqa: E731
     for v in page("verification", "id, claim_id, resultado, confidence_score, afirmacion_correcta, omisiones, "
                   "errores, fuentes, created_at", "verifications"):
+        if not published(v):
+            continue
         if v["claim_id"] not in ver or (v.get("created_at") or "") > (ver[v["claim_id"]].get("created_at") or ""):
             ver[v["claim_id"]] = v
     claims, n = [], Counter()
     for c in page("claim", "id, session_id, politician_id, texto_normalizado, texto_original, ambito_tematico, "
                   "ambito_geografico", "claims", page_size=500):
-        v = ver.get(c["id"], {})
+        v = ver.get(c["id"])
+        if not v or not c.get("politician_id"):
+            continue
         claims.append({**c, "resultado": v.get("resultado"), "confidence_score": v.get("confidence_score"),
                        "afirmacion_correcta": v.get("afirmacion_correcta"), "omisiones": v.get("omisiones"),
                        "errores": v.get("errores"), "fuentes": v.get("fuentes"), "checked": v.get("created_at")})
@@ -294,71 +308,6 @@ def topic_stack(claims):
     return f'<div class="stack stack-static" role="img" aria-label="Topics">{bar}</div><ul class="legend">{leg}</ul>'
 
 
-def pay_panel(open_=False):
-    P = C.PAY
-    tax = P["gross_month"] - P["net_month"]
-    rows = [
-        ("Salary (gross)", "Same for every MEP: 38.5% of an EU Court of Justice judge's basic salary",
-         C.eur(P["gross_month"], 2), C.eur(P["gross_month"] * 12, 2)),
-        ("EU tax and insurance", "Deducted at source; national tax may also apply",
-         "−" + C.eur(tax, 2), "−" + C.eur(tax * 12, 2)),
-        ("Net salary", "", C.eur(P["net_month"], 2), C.eur(P["net_month"] * 12, 2)),
-        ("General expenditure allowance", "Office costs; no receipts required. Halved if the MEP misses half the sittings",
-         C.eur(P["gea_month"], 2), C.eur(P["gea_month"] * 12, 2)),
-        ("Daily subsistence allowance", "Per day signed in at Parliament", f"{C.eur(P['daily'])}/day", "—"),
-        ("Staff budget", "Paid to assistants, not to the MEP", C.eur(P["staff_month"]), C.eur(P["staff_month"] * 12)),
-    ]
-    body = "".join(f'<tr><th scope="row">{esc(a)}{f"<small>{esc(b)}</small>" if b else ""}</th><td>{c}</td><td>{d}</td></tr>'
-                   for a, b, c, d in rows)
-    return (f'<details class="sum sum-sal"{" open" if open_ else ""}><summary><span class="sum-line"><span class="sum-k">Pay</span>'
-            f'<b>{C.eur(P["gross_month"])}</b><span class="sum-unit">/month</span><span class="sum-sep">·</span>'
-            f'<b>{C.eur(P["gross_month"] * 12)}</b><span class="sum-unit">/year gross</span></span>{C.CHEV}</summary>'
-            f'<div class="sum-body"><table class="sal-table"><thead><tr><th scope="col">Item</th><th scope="col">Monthly</th>'
-            f'<th scope="col">Yearly</th></tr></thead><tbody>{body}</tbody></table>'
-            f'<p class="side-note">Official {P["year"]} figures. Travel costs are refunded on receipts. '
-            f'<a href="/mep-salary.html">How MEP pay works →</a> '
-            f'<a href="{P["source"]}" target="_blank" rel="noopener">Official source ↗</a></p></div></details>')
-
-
-def committees_html(m):
-    rows = m.get("committees") or []
-    if not rows:
-        return ""
-    def li(r):
-        abbr = f'<abbr title="{esc(r["name"])}">{esc(r["abbr"])}</abbr> · ' if r["abbr"] and r["abbr"] != r["name"] else ""
-        since = f' <span class="muted">since {dshort(r["from"])}</span>' if r.get("from") else ""
-        return f'<li><span class="role-k">{esc(r["role_label"])}</span><span>{abbr}{esc(r["name"])}{since}</span></li>'
-    com = [r for r in rows if not r["cls"].startswith("DELEGATION")]
-    dele = [r for r in rows if r["cls"].startswith("DELEGATION")]
-    out = '<section class="p-sec p-roles"><h2>Committees and roles</h2><div class="roles-cols">'
-    if com:
-        out += f'<div><h3>Committees · {len(com)}</h3><ul class="roles">{"".join(map(li, com))}</ul></div>'
-    if dele:
-        out += f'<div><h3>Delegations · {len(dele)}</h3><ul class="roles">{"".join(map(li, dele))}</ul></div>'
-    return out + '<p class="side-note">Source: European Parliament Open Data Portal.</p></div></section>'
-
-
-def person_li(m, i=0):
-    g = C.group_of(m["group"])
-    k = len(m["claims"])
-    q = BC.slugify_politician(f"{m['name']} {m['party']} {g[0]} {m['country']}").replace("-", " ")
-    img = (f'<img src="{m["photo"]}" alt="" loading="lazy" width="44" height="44" />' if m["photo"]
-           else f'<span class="person-ph">{esc(m["name"][:1])}</span>')
-    return (f'<li><a class="person" href="{m["url"]}" data-o="{esc(m["sort"])}" data-g="{esc(m["group"])}" '
-            f'data-c="{esc(m["country"])}" data-k="{k}" data-q="{esc(q)}">{img}<span class="person-txt">'
-            f'<span class="person-name">{esc(m["name"])}</span><span class="person-meta"><span class="pdot" '
-            f'style="--pc:{g[2]}"></span>{esc(g[0])} · {C.flag(m["country"])} {esc(m["country"])}</span></span>'
-            f'<span class="person-stats"><span class="person-k">{plural(k, "claim") if k else "—"}</span></span></a></li>')
-
-
-def vip(m):
-    g = C.group_of(m["group"])
-    img = f'<img src="{m["photo"]}" alt="" loading="lazy" width="88" height="88" />' if m["photo"] else '<span class="person-ph"></span>'
-    return (f'<li><a class="vip" href="{m["url"]}">{img}<span class="vip-name">{esc(m["name"])}</span>'
-            f'<span class="vip-meta"><span class="pdot" style="--pc:{g[2]}"></span>{esc(g[0])} · {C.flag(m["country"])} {esc(m["country"])}</span>'
-            f'<span class="vip-stats"><span>{plural(len(m["claims"]), "claim")}</span><span>{bad_share(m["claims"])}% false or overstated</span></span></a></li>')
-
-
 def write(rel, html_):
     p = OUT / rel
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -377,23 +326,71 @@ def doc(rel, **kw):
 
 # ── Pages ─────────────────────────────────────────────────────────────────────
 
-def claim_page(c, sitting, by_sitting_mep):
-    m = c["mep"]
-    g = C.group_of(m["group"])
-    gname = g[0] if m["group"] else ("European Commission" if m["commission"] else "")
-    k = c["v"]
-    color = C.VK[k][4]
-    nav, bc = C.crumbs(("Sittings", "/"), (f"Plenary · {dshort(sitting['fecha'])}", f"/sitting/{sitting['id']}.html"),
-                       (m["name"], m["url"]), ("Claim", None))
-    lead = (f'{m["name"]} ({", ".join(x for x in (gname, m["country"]) if x)}) said in the European Parliament plenary '
-            f'of {dlong(sitting["fecha"])}: “{c["text"]}” Facthem verdict: {C.VK[k][2]}.')
-    st = C.share_text(m["name"], gname, c["text"], k)
+# ═══ facthem.es renderers, translated (build_claims.py in fact_them_fr) ═══════
+
+def first_name(m):
+    return (m["name"].split(" ") or [""])[0]
+
+
+def group_label(m):
+    return C.group_of(m["group"])[0] if m["group"] else ("European Commission" if m["commission"] else "")
+
+
+def more_list(items):
+    """= facthem.es _more_list: compact links with a verdict dot."""
+    lis = []
+    for c, meta in items:
+        color = C.VK[c["v"]][4]
+        small = f"<small>{esc(meta)}</small>" if meta else ""
+        lis.append(f'<li><a href="{esc(c["url"])}" style="--c:{color}"><span class="dot"></span>'
+                   f'<span>{esc(c["text"])}{small}</span></a></li>')
+    return f'<ul class="c-more">{"".join(lis)}</ul>'
+
+
+def claim_ctx(c, by_sitting):
+    """= facthem.es build_claim_ctx: 3 more from this person in this sitting, 4 from other
+    sittings, 4 from other speakers in this sitting."""
+    m, sid = c["mep"], c["sitting"]["id"]
+    same = [(x, "") for x in m["claims"] if x["sitting"]["id"] == sid and x is not c][:3]
+    other = [(x, dshort(x["sitting"]["fecha"])) for x in m["claims"] if x["sitting"]["id"] != sid][:4]
+    others = []
+    for x in by_sitting[sid]:
+        if x["mep"]["id"] == m["id"]:
+            continue
+        g = group_label(x["mep"])
+        others.append((x, f'{x["mep"]["name"]} · {g}' if g else x["mep"]["name"]))
+        if len(others) >= 4:
+            break
+    return same, other, others
+
+
+def claim_page(c, by_sitting):
+    m, s = c["mep"], c["sitting"]
+    k, color = c["v"], C.VK[c["v"]][4]
+    gname = group_label(m)
+    who = f"{m['name']} ({gname})" if gname else m["name"]
+    quote_title = BC._truncate_words(c["text"], 60).rstrip(" .")
+    quote_desc = BC._truncate_words(c["text"], 130).rstrip(" .")
+    title = f"{who}: «{quote_title}» | Facthem"
+    desc = f"{who}: «{quote_desc}». Fact-checked by Facthem."
     abs_url = C.BASE_URL + c["url"]
-    photo = (f'<img class="c-photo" src="{m["photo"]}" alt="{esc(m["name"])}" width="120" height="148" />' if m["photo"]
-             else '<span class="c-photo c-photo-none" aria-hidden="true"></span>')
+    s_title = sitting_title(s)
+    nav = (f'<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Sittings</a><span>/</span>'
+           f'<a class="crumb-session" href="/sitting/{s["id"]}.html">{esc(s_title)}</a><span class="crumb-session">/</span>'
+           f'<a href="{m["url"]}">{esc(m["name"])}</a><span class="pager" id="pager"></span></nav>')
+    bc = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Sittings", "item": f"{C.BASE_URL}/"},
+        {"@type": "ListItem", "position": 2, "name": m["name"], "item": C.BASE_URL + m["url"]},
+        {"@type": "ListItem", "position": 3, "name": f"«{BC._truncate_words(c['text'], 60)}»"}]}
+    st = C.share_text(m["name"], gname, c["text"], k)
+    photo = f'<img class="c-photo" src="{m["photo"]}" alt="{esc(m["name"])}" width="120" height="148" />'
+    party_html = "".join(f'<span class="who-party">{esc(b)}</span>' for b in (gname, C.flag(m["country"]) + " " + m["country"] if m["country"] else "") if b)
+    date_html = f'<span class="who-party"><time datetime="{s["fecha"]}">{dshort(s["fecha"])}</time></span>'
+    tags = " · ".join(esc(t) for t in (C.topic_label(c["tema"]), c["geo"]) if t)
+    conf = round((c["conf"] or 0) * 100)
     secs = []
     if c["correct"]:
-        secs.append(f'<section class="c-sec c-lead"><h2>What the data says</h2><p>{esc(c["correct"])}</p></section>')
+        secs.append(f'<section class="c-sec c-lead"><h2>What the data says</h2><p>{esc(BC.capitalize(c["correct"]))}</p></section>')
     errs, oms = jl(c["errores"]), jl(c["omisiones"])
     if errs:
         secs.append(f'<section class="c-sec"><h2>Errors <span class="n">· {len(errs)}</span></h2><ul class="c-list" style="--b:var(--v-falso)">'
@@ -401,232 +398,429 @@ def claim_page(c, sitting, by_sitting_mep):
     if oms:
         secs.append(f'<section class="c-sec"><h2>Missing context <span class="n">· {len(oms)}</span></h2><ul class="c-list" style="--b:var(--v-sobre)">'
                     + "".join(f"<li>{esc(BC.capitalize(str(o)))}</li>" for o in oms) + "</ul></section>")
-    srcs = [s for s in jl(c["fuentes"]) if isinstance(s, dict)]
-    srcs.sort(key=lambda s: BC.FUENTE_TIPO_ORDER.get(s.get("tipo", ""), 9))
+    srcs = sorted((x for x in jl(c["fuentes"]) if isinstance(x, dict)), key=lambda x: BC.FUENTE_TIPO_ORDER.get(x.get("tipo", ""), 9))
     if srcs:
-        def src(s):
-            url = s.get("url") or ""
-            dom = re.sub(r"^https?://(www\.)?", "", url).split("/")[0]
-            tipo = BC.FUENTE_TIPO_LABELS.get(s.get("tipo", ""), s.get("tipo", "")).lower()
-            name = esc(s.get("nombre") or "Source")
-            a = f'<a href="{esc(url)}" target="_blank" rel="noopener">{name}</a>' if url else f"<span>{name}</span>"
-            dato = f'<span class="dato">{esc(s["dato_especifico"])}</span>' if s.get("dato_especifico") else ""
-            return f'<li>{a}<span class="meta">{esc(" · ".join(x for x in (dom, tipo) if x))}</span>{dato}</li>'
-        secs.append(f'<section class="c-sec"><h2>Sources <span class="n">· {len(srcs)}</span></h2><ol class="c-sources">'
-                    + "".join(map(src, srcs)) + "</ol></section>")
-    same = [x for x in by_sitting_mep[(sitting["id"], m["id"])] if x is not c][:6]
-    other = [x for x in m["claims"] if x["sitting"]["id"] != sitting["id"]][:4]
-    side = ""
+        lis = []
+        for x in srcs:
+            url = x.get("url") or ""
+            name = esc(x.get("nombre") or "Source")
+            link = f'<a href="{esc(url)}" target="_blank" rel="noopener">{name}</a>' if url else f'<span class="src-name">{name}</span>'
+            prim = x.get("tipo") in ("Primaria", "Primary")
+            kind = '<span class="prim">primary source</span>' if prim else esc(BC.FUENTE_TIPO_LABELS.get(x.get("tipo", ""), x.get("tipo", "")).lower())
+            host = re.sub(r"^https?://(www\.)?", "", url).split("/")[0] if url else ""
+            meta = " · ".join(v for v in (esc(host), kind) if v)
+            dato = f'<span class="dato">{esc(x["dato_especifico"])}</span>' if x.get("dato_especifico") else ""
+            lis.append(f'<li>{link}{f"<span class=meta>{meta}</span>" if meta else ""}{dato}</li>')
+        secs.append(f'<section class="c-sec"><h2>Sources <span class="n">· {len(srcs)}</span></h2><ol class="c-sources">{"".join(lis)}</ol></section>')
+    if not secs:
+        secs.append(f'<section class="c-sec c-lead"><h2>What the data says</h2><p>{esc(C.VERDICT_WHAT[k])}</p></section>')
+    same, other, others = claim_ctx(c, by_sitting)
+    fn = first_name(m)
+    side = []
     if same:
-        side += f'<h2>More from {esc(m["name"])} in this sitting</h2><div class="feed">' + "".join(card_of(x, False, i) for i, x in enumerate(same)) + "</div>"
+        side.append(f"<section><h2>More from {esc(fn)} in this sitting</h2>{more_list(same)}</section>")
     if other:
-        side += f'<h2>In other sittings</h2><div class="feed">' + "".join(card_of(x, False, i) for i, x in enumerate(other)) + "</div>"
-    side += f'<p class="c-more"><a class="btn btn-ghost btn-sm" href="{m["url"]}">All claims by {esc(m["name"])} <span aria-hidden="true">→</span></a></p>'
-    conf = round((c["conf"] or 0) * 100)
-    cre = sitting.get("cre")
+        side.append(f"<section><h2>More from {esc(fn)} in other sittings</h2>{more_list(other)}</section>")
+    if others:
+        side.append(f"<section><h2>More from this sitting</h2>{more_list(others)}</section>")
+    side.append(f'<a class="all" href="{m["url"]}">All their claims · {len(m["claims"])} →</a>')
+    body = f"""<main class="claim-page stamp-on-load" id="main" data-session="{esc(s['id'])}" data-id="{esc(c['id'])}">
+{nav}
+<article>
+<header class="c-head" style="--vc:{color}">
+<div class="p-pic">{photo}{C.share(abs_url, st, '<span>Share</span>')}</div>
+<div>
+<div class="c-who"><a href="{m['url']}">{esc(m['name'])}</a>{party_html}{date_html}</div>
+<h1 class="c-claim" title="{esc(c['orig'])}">{esc(c['text'])}</h1>
+<div class="c-verdict" style="--c:{color}">{C.vtag(k, 'vtag-lg stamped')}{f'<span class="c-tags">{tags}</span>' if tags else ''}</div>
+</div>
+</header>
+<div class="c-conf" style="--c:{color};--p:{conf}%" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{conf}" aria-label="Verification confidence"><div class="c-conf-track"><span></span></div><span class="c-conf-lbl">Verification confidence <b>{conf}%</b></span></div>
+<div class="c-cols">
+<div class="c-main">{''.join(secs)}</div>
+<aside class="c-side">{''.join(side)}</aside>
+</div>
+</article>
+</main>"""
     checked = (c["checked"] or TODAY)[:10]
-    body = (
-        f'<main class="claim-page stamp-on-load" id="main">{nav}<article>'
-        f'<header class="c-head" style="--vc:{color}"><div class="p-pic">{photo}{C.share(abs_url, st, "<span>Share</span>")}</div><div>'
-        f'<div class="c-who"><a href="{m["url"]}">{esc(m["name"])}</a><span class="who-party">{esc(gname)}</span>'
-        f'<span class="who-party">{C.flag(m["country"])} {esc(m["country"])}</span>'
-        f'<span class="who-party"><time datetime="{sitting["fecha"]}">{dshort(sitting["fecha"])}</time></span></div>'
-        f'<h1 class="c-claim" title="{esc(c["orig"])}">{esc(c["text"])}</h1>'
-        f'<div class="c-verdict" style="--c:{color}">{C.vtag(k, "vtag-lg stamped")}<span class="c-tags">'
-        f'{esc(" · ".join(x for x in (C.topic_label(c["tema"]), c["geo"]) if x))}</span></div>'
-        f'<p class="c-what muted">{esc(C.VERDICT_WHAT[k])}</p></div></header>'
-        f'<div class="c-conf" style="--c:{color};--p:{conf}%" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{conf}" '
-        f'aria-label="Verification confidence"><div class="c-conf-track"><span></span></div><span class="c-conf-lbl">Verification confidence <b>{conf}%</b></span></div>'
-        f'<div class="c-cols"><div class="c-main"><p class="c-quote">{esc(lead)}</p>{"".join(secs)}'
-        f'<p class="side-note">Checked on <time datetime="{checked}">{dshort(checked)}</time>.'
-        + (f' <a href="{esc(cre)}" target="_blank" rel="noopener">Verbatim report of the sitting ↗</a>' if cre else "")
-        + f' <a href="/methodology.html">How we check</a></p></div>'
-        f'<aside class="c-side">{side}</aside></div></article></main>')
-    claim_dict = {"texto_normalizado": c["text"], "verification": [{"resultado": k}]}
-    cr = json.loads(BC.build_claim_review_schema(claim_dict, c["slug"], m["name"], sitting["fecha"], C.BASE_URL + m["url"]))
+    cr = json.loads(BC.build_claim_review_schema({"texto_normalizado": c["text"], "verification": [{"resultado": k}]},
+                                                c["slug"], m["name"], s["fecha"], C.BASE_URL + m["url"]))
     cr["dateModified"] = checked
-    cr["itemReviewed"]["appearance"]["name"] = f"European Parliament plenary, {dlong(sitting['fecha'])}"
-    if cre:
-        cr["itemReviewed"]["appearance"]["url"] = cre
-    cr["itemReviewed"]["author"]["jobTitle"] = "Member of the European Parliament" if not m["commission"] else "European Commission"
-    doc(f"claim/{c['slug']}.html", body=body, active="sittings", scripts=("js/ui.js", "js/filters.js"),
-        title=f"Fact check: {m['name']} — “{c['text'][:70]}{'…' if len(c['text']) > 70 else ''}” | Facthem",
-        description=lead[:300], og_type="article", og_image=C.BASE_URL + m["photo"] if m["has_photo"] else C.DEFAULT_OG_IMAGE,
-        jsonld=(cr, bc))
+    cr["itemReviewed"]["appearance"].update({"name": f"European Parliament plenary, {dlong(s['fecha'])}", "url": s["cre"]})
+    cr["itemReviewed"]["author"]["jobTitle"] = "Member of the European Parliament" if m["is_mep"] else (gname or "Speaker")
+    doc(f"claim/{c['slug']}.html", body=body, active="sittings", scripts=("js/ui.js", "js/claim.js"),
+        title=title, description=desc, og_type="article",
+        og_image=C.BASE_URL + m["photo"] if m["has_photo"] else C.DEFAULT_OG_IMAGE, jsonld=(cr, bc))
+
+
+def claims_panel(claims):
+    """= facthem.es _claims_panel."""
+    if not claims:
+        return ('<div class="sum sum-empty"><span class="sum-line"><span class="sum-k">Claims</span>'
+                '<span class="sum-dim">No fact-checked claims yet.</span></span></div>')
+    cnt = C.counts(c["v"] for c in claims)
+    temas = Counter(c["tema"] or "other" for c in claims)
+    total, wrong = len(claims), sum(c["v"] in C.BAD for c in claims)
+    sessions = len({c["sitting"]["id"] for c in claims})
+    top = temas.most_common()
+    tlist = top[:5] + ([("__other", sum(n for _, n in top[5:]))] if top[5:] else [])
+    tc = ["#e8c76a", "#c9a64e", "#a88a40", "#8a7236", "#6e5c2e", "#564a28"]
+    tname = lambda t: "Other topics" if t == "__other" else C.topic_label(t)  # noqa: E731
+    pct = round(wrong / total * 100)
+    return (
+        '<details class="sum"><summary><span class="sum-line"><span class="sum-k">Claims</span>'
+        f'<b>{total}</b><span class="sum-unit only-m">claims</span><span class="sum-sep">·</span><b>{pct}%</b>'
+        '<span class="sum-dim"><span class="only-d">false or overstated</span><span class="only-m">wrong</span></span>'
+        f'</span>{C.CHEV}{C.stack(cnt, "stack stack-static sum-bar")}</summary>'
+        f'<div class="sum-body"><div class="sum-block">{C.legend(cnt)}'
+        f'<p class="side-note">{plural(total, "claim")} in {plural(sessions, "sitting")} · {wrong} false, overstated or understated</p></div>'
+        '<div class="sum-block"><h3>Topics</h3><div class="stack stack-static" role="img" aria-label="Topics">'
+        + "".join(f'<span style="--c:{tc[i]};flex:{n}" title="{esc(tname(t))}: {n}"></span>' for i, (t, n) in enumerate(tlist))
+        + '</div><ul class="legend">'
+        + "".join(f'<li style="--c:{tc[i]}"><span class="dot"></span>{esc(tname(t))} <span class="num">{n}</span></li>'
+                  for i, (t, n) in enumerate(tlist))
+        + '</ul></div></div></details>')
+
+
+def pay_panel(m=None, open_=False):
+    """= facthem.es _salary_panel: the two figures spin like a slot machine (js/profile.js);
+    the committees and roles go inside it, as the Congreso roles do on facthem.es."""
+    P = C.PAY
+    tax = P["gross_month"] - P["net_month"]
+    rows = [
+        ("Salary (gross)", "Same for every MEP: 38.5% of an EU Court of Justice judge's basic salary",
+         C.eur(P["gross_month"], 2), C.eur(P["gross_month"] * 12, 2)),
+        ("EU tax and insurance", "Deducted at source; national tax may also apply", "−" + C.eur(tax, 2), "−" + C.eur(tax * 12, 2)),
+        ("General expenditure allowance", "Office costs, no receipts required · halved if the MEP misses half the sittings",
+         C.eur(P["gea_month"], 2), C.eur(P["gea_month"] * 12, 2)),
+        ("Daily subsistence allowance", "Per day signed in at Parliament", f"{C.eur(P['daily'])}/day", "—"),
+    ]
+    body = "".join(f'<tr><th scope="row">{esc(a)}<small>{esc(b)}</small></th><td>{c}</td><td>{d}</td></tr>' for a, b, c, d in rows)
+    note = [f"Official {P['year']} figures. Travel is refunded on receipts; a staff budget of up to "
+            f"{C.eur(P['staff_month'])} a month pays their assistants, not them.",
+            '<a href="/mep-salary.html">How MEP pay works →</a>',
+            f'<a href="{P["source"]}" target="_blank" rel="noopener">Official source ↗</a>']
+    if m and m.get("ep_id"):
+        note.append(f'<a href="https://www.europarl.europa.eu/meps/en/{m["ep_id"]}" target="_blank" rel="noopener">EP profile ↗</a>')
+    roles = (m or {}).get("committees") or []
+    def role(r):
+        abbr = f'{esc(r["abbr"])} · ' if r["abbr"] and r["abbr"] != r["name"] else ""
+        since = f' since {dshort(r["from"])}' if r.get("from") else ""
+        return f'<li>{esc(r["role_label"])}, {abbr}{esc(r["name"])}{since}</li>'
+    roles_html = (f'<div class="sum-block"><h3>Roles · {len(roles)}</h3><ul class="roles">{"".join(map(role, roles))}</ul></div>'
+                  if roles else "")
+    total_m, total_y = P["net_month"] + P["gea_month"], (P["net_month"] + P["gea_month"]) * 12
+    return (f'<details class="sum sum-sal"{" open" if open_ else ""}><summary><span class="sum-line"><span class="sum-k">Salary</span>'
+            f'<b>{C.eur(P["gross_month"])}</b><span class="sum-unit">/month</span><span class="sum-sep">·</span>'
+            f'<b>{C.eur(P["gross_month"] * 12)}</b><span class="sum-unit">/year</span></span>{C.CHEV}</summary>'
+            '<div class="sum-body"><table class="sal-table"><thead><tr><th scope="col">Item</th>'
+            '<th scope="col">Monthly</th><th scope="col">Yearly</th></tr></thead>'
+            f'<tbody>{body}</tbody><tfoot><tr><th scope="row">Net pay + allowance</th><td>{C.eur(total_m, 2)}</td>'
+            f'<td>{C.eur(total_y, 2)}</td></tr></tfoot></table>'
+            f'<p class="side-note">{" ".join(note)}</p>{roles_html}</div></details>')
 
 
 def profile_page(m):
+    """= facthem.es _write_politician_page."""
     g = C.group_of(m["group"])
     claims = m["claims"]
-    cnt = C.counts(c["v"] for c in claims)
-    eu_country = m["country"] in C.COUNTRIES
-    known_group = m["group"] in C.GROUPS
-    nav, bc = C.crumbs(("MEPs", "/meps.html"), (m["country"], f"/country/{C.country_slug(m['country'])}.html"), (m["name"], None)) \
-        if eu_country else C.crumbs(("MEPs", "/meps.html"), (m["name"], None))
-    role = "Member of the European Parliament" if m["is_mep"] else ("European Commission" if m["commission"] else "Speaker in the European Parliament")
-    meta = " · ".join(x for x in ((f'<a href="/group/{g[3]}.html">{esc(g[0])}</a>' if known_group else esc(m["group"])), esc(m["party"]),
-                                   (f'<a href="/country/{C.country_slug(m["country"])}.html">{C.flag(m["country"])} {esc(m["country"])}</a>' if eu_country
-                                    else esc(m["country"]))) if x)
+    eu_country, known_group = m["country"] in C.COUNTRIES, m["group"] in C.GROUPS
     abs_url = C.BASE_URL + m["url"]
-    photo = (f'<img class="p-photo" src="{m["photo"]}" alt="{esc(m["name"])}" width="132" height="164" />' if m["photo"]
-             else '<span class="p-photo" aria-hidden="true"></span>')
-    ep_url = f"https://www.europarl.europa.eu/meps/en/{m['ep_id']}" if m["ep_id"] else ""
-    n_sit = len({c["sitting"]["id"] for c in claims})
-    if claims:
-        sum_claims = (f'<details class="sum"><summary><span class="sum-line"><span class="sum-k">Claims</span><b>{len(claims)}</b>'
-                      f'<span class="sum-sep">·</span><b>{bad_share(claims)}%</b><span class="sum-dim">false or overstated</span></span>{C.CHEV}'
-                      f'{C.stack(cnt, "stack stack-static sum-bar")}</summary><div class="sum-body"><div class="sum-block">{C.legend(cnt)}'
-                      f'<p class="side-note">{plural(len(claims), "claim")} in {plural(n_sit, "sitting")}</p></div>'
-                      f'<div class="sum-block"><h3>Topics</h3>{topic_stack(claims)}</div></div></details>')
+    total = len(claims)
+    falsos = sum(c["v"] == "FALSE" for c in claims)
+    if m["is_mep"]:
+        title = f"{m['name']} MEP: salary and fact-checked claims | Facthem"
+        desc = (f"{m['name']} ({g[0]}, {m['country']}), Member of the European Parliament: salary "
+                f"{C.eur(C.PAY['gross_month'])} a month, {C.eur(C.PAY['gross_month'] * 12)} a year. "
+                + (f"{plural(total, 'fact-checked claim')}" + (f", {falsos} false." if falsos else ".") if total else "Committees and roles."))
+        role = f"MEP for {m['country']}" if eu_country else "Member of the European Parliament"
     else:
-        sum_claims = ('<div class="sum sum-empty"><span class="sum-line"><span class="sum-k">Claims</span>'
-                      '<span class="sum-dim">No fact-checked claims yet</span></span></div>')
-    pay = pay_panel(open_=not claims) if m["is_mep"] else ""
-    # claims grouped by sitting, newest first
+        title = f"{m['name']}: fact-checked claims in the European Parliament | Facthem"
+        desc = f"{plural(total, 'fact-checked claim')} by {m['name']} in European Parliament debates."
+        role = "European Commission" if m["commission"] else ""
+    meta_bits = [f'<a href="/group/{g[3]}.html">{esc(g[0])}</a>' if known_group else esc(group_label(m)),
+                 esc(m["party"]),
+                 (f'<a href="/country/{C.country_slug(m["country"])}.html">{esc(role)}</a>' if eu_country and m["is_mep"] else esc(role))]
+    meta = " · ".join(b for b in meta_bits if b)
     by_s = defaultdict(list)
     for c in claims:
         by_s[c["sitting"]["id"]].append(c)
-    groups_html = ""
-    for sid, cs in sorted(by_s.items(), key=lambda kv: kv[1][0]["sitting"]["fecha"], reverse=True):
-        s = cs[0]["sitting"]
-        groups_html += (f'<div class="s-group" data-group><h3 class="s-group-h"><a href="/sitting/{sid}.html">Plenary · {dshort(s["fecha"])}</a></h3>'
-                        f'<div class="grid">{"".join(card_of(c, False, i) for i, c in enumerate(cs))}</div></div>')
-    claims_sec = (f'<section class="p-sec p-claims" data-cards><div class="p-sec-head"><h2>Claims <span class="muted">· <span data-n>{len(claims)}</span></span></h2>'
-                  f'{filters(claims, groups=False)}</div>{groups_html}<p class="empty" data-empty hidden>No claims match these filters.</p></section>'
-                  if claims else "")
-    links = [f'<a href="{ep_url}" target="_blank" rel="noopener">Official EP profile ↗</a>'] if ep_url else []
-    if eu_country:
-        links.append(f'<a href="/country/{C.country_slug(m["country"])}.html">All MEPs from {esc(m["country"])}</a>')
-    if known_group:
-        links.append(f'<a href="/group/{g[3]}.html">All {esc(g[0])} MEPs</a>')
-    share_line = f"{m['name']} ({g[0]}) on Facthem"
-    body = (f'<main class="page page-narrow" id="main">{nav}<header class="p-head"><div class="p-pic">{photo}'
-            f'{C.share(abs_url, share_line, "<span>Share</span>")}</div>'
-            f'<div class="p-id"><h1>{esc(m["name"])}</h1><p class="p-meta">{meta}</p>'
-            f'<p class="p-role muted">{role}</p></div></header>'
-            f'<div class="sums">{sum_claims}{pay}</div>{committees_html(m)}{claims_sec}'
-            f'<p class="p-links">{" · ".join(links)}</p>'
-            f'{"<p class=caption>Photo: © European Union – EP</p>" if m["has_photo"] else ""}</main>')
-    person = {"@context": "https://schema.org", "@type": "Person", "@id": abs_url + "#person", "name": m["name"], "url": abs_url,
-              "jobTitle": role,
-              "memberOf": [x for x in ({"@type": "Organization", "name": g[1]} if m["group"] else None,
+    sec = []
+    for sid in sorted(by_s, key=lambda k: by_s[k][0]["sitting"]["fecha"], reverse=True):
+        s = by_s[sid][0]["sitting"]
+        cards = "".join(card_of(c, False, i) for i, c in enumerate(by_s[sid]))
+        sec.append(f'<section class="r-group" data-session="{esc(sid)}"><h3><a href="/sitting/{sid}.html">{dlong(s["fecha"])}</a>'
+                   f'<span>Plenary · <span class="r-n">{len(by_s[sid])}</span></span></h3><div class="grid">{cards}</div></section>')
+    filters_html = ""
+    if total > 3:
+        vc = Counter(c["v"] for c in claims)
+        tc = Counter(c["tema"] or "other" for c in claims)
+        vopts = "".join(f'<option value="{v[0]}">{esc(v[2])} ({vc[v[0]]})</option>' for v in C.VERDICTS if vc[v[0]])
+        topts = "".join(f'<option value="{esc(t)}">{esc(C.topic_label(t))} ({n})</option>' for t, n in tc.most_common())
+        filters_html = ('<div class="quiet-filters" id="p-filters">'
+                        f'<label class="select"><span class="sr">Verdict</span><select id="r-v"><option value="">Verdict</option>{vopts}</select></label>'
+                        f'<label class="select"><span class="sr">Topic</span><select id="r-t"><option value="">Topic</option>{topts}</select></label>'
+                        f'<label class="search">{C.ICON_SEARCH}<input id="r-q" type="search" placeholder="Search" aria-label="Search their claims" /></label></div>')
+    claims_html = (f'<section class="p-sec p-claims"><div class="p-sec-head"><h2>Claims</h2>{filters_html}</div>'
+                   f'<div id="r-list">{"".join(sec)}</div><p class="empty" id="r-empty" hidden>No claim matches.</p></section>'
+                   if claims else
+                   '<section class="p-sec p-claims"><p class="side-note">We have not fact-checked any of their claims yet. '
+                   'They will appear here when they speak in a plenary sitting we check.</p></section>')
+    pay = pay_panel(m) if m["is_mep"] else ('<div class="sum sum-empty"><span class="sum-line"><span class="sum-k">Salary</span>'
+                                             '<span class="sum-dim">Not an MEP: no MEP salary.</span></span></div>')
+    crumb_country = (f'<a href="/country/{C.country_slug(m["country"])}.html">{esc(m["country"])}</a><span>/</span>' if eu_country else "")
+    body = f"""<main class="page page-narrow" id="main">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/meps.html">MEPs</a><span>/</span>{crumb_country}<span>{esc(m['name'])}</span></nav>
+<header class="p-head">
+<div class="p-pic"><img class="p-photo" src="{m['photo']}" alt="{esc(m['name'])}" width="132" height="164" />{C.share(abs_url, f"{m['name']} ({g[0]}) on Facthem" if m['group'] else f"{m['name']} on Facthem", '<span>Share</span>')}</div>
+<div class="p-id"><h1>{esc(m['name'])}</h1>{f'<p class="p-meta">{meta}</p>' if meta else ''}</div>
+</header>
+<div class="sums">{claims_panel(claims)}{pay}</div>
+{claims_html}
+</main>"""
+    person = {"@type": "Person", "@id": abs_url + "#person", "name": m["name"], "url": abs_url, "description": desc,
+              **({"jobTitle": "Member of the European Parliament"} if m["is_mep"] else {}),
+              "memberOf": [x for x in ({"@type": "Organization", "name": g[1]} if known_group else None,
                                        {"@type": "PoliticalParty", "name": m["party"]} if m["party"] else None) if x],
-              **({"nationality": {"@type": "Country", "name": m["country"]}} if m["country"] else {}),
+              **({"nationality": {"@type": "Country", "name": m["country"]}} if eu_country else {}),
               **({"image": C.BASE_URL + m["photo"]} if m["has_photo"] else {}),
-              **({"sameAs": [ep_url]} if ep_url else {})}
-    if not m["is_mep"]:
-        title = f"{m['name']}: fact-checked claims in the European Parliament | Facthem"
-        desc = f"{plural(len(claims), 'fact-checked claim')} by {m['name']} ({role}) in European Parliament debates."
-    else:
-        title = f"{m['name']} MEP: salary, committees and fact-checked claims | Facthem"
-        desc = (f"{m['name']} ({g[0]}, {m['country']}), Member of the European Parliament. Pay: {C.eur(C.PAY['gross_month'])} a month gross. "
-                + (f"{plural(len(claims), 'claim')} fact-checked, {bad_share(claims)}% false or overstated."
-                   if claims else "Committees, roles and every fact-checked claim."))
-    doc(f"politician/{m['slug']}.html", body=body, active="meps", scripts=("js/ui.js", "js/filters.js"),
+              **({"sameAs": [f"https://www.europarl.europa.eu/meps/en/{m['ep_id']}"]} if m["ep_id"] else {})}
+    graph = {"@context": "https://schema.org", "@graph": [
+        {"@type": "WebPage", "@id": abs_url + "#webpage", "url": abs_url, "name": title, "description": desc,
+         "isPartOf": {"@type": "WebSite", "name": "Facthem EU", "url": C.BASE_URL}, "about": {"@id": abs_url + "#person"}}, person]}
+    bc = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "MEPs", "item": f"{C.BASE_URL}/meps.html"},
+        *([{"@type": "ListItem", "position": 2, "name": m["country"], "item": f"{C.BASE_URL}/country/{C.country_slug(m['country'])}.html"}] if eu_country else []),
+        {"@type": "ListItem", "position": 3 if eu_country else 2, "name": m["name"]}]}
+    doc(f"politician/{m['slug']}.html", body=body, active="meps", scripts=("js/ui.js", "js/profile.js"),
         title=title, description=desc, og_image=C.BASE_URL + m["photo"] if m["has_photo"] else C.DEFAULT_OG_IMAGE,
-        jsonld=(person, bc))
+        jsonld=(graph, bc))
+
+
+# ── Sittings: data files, rail, session block, home (= facthem.es) ───────────
+def sitting_title(s):
+    return f"Plenary of {dlong(s['fecha'])}"
+
+
+def record(c):
+    """= facthem.es claim_record (the keys js/home.js reads)."""
+    m = c["mep"]
+    return {"i": c["id"], "u": c["slug"], "t": c["text"], "v": c["v"], "n": m["name"], "p": group_label(m),
+            "f": m["photo"], "tm": c["tema"], "g": c["geo"], "x": ""}
+
+
+def sitting_index(sittings):
+    out = []
+    for s in sittings:
+        d = Counter(c["v"] for c in s["claims"])
+        out.append({"id": s["id"], "fecha": s["fecha"], "tipo": "PL", "organo": "", "leg": "10th",
+                    "title": sitting_title(s), "pdf": s["cre"], "n": len(s["claims"]), "d": dict(d)})
+    return out
+
+
+def write_sitting_data(sittings):
+    d = OUT / "assets" / "sessions"
+    d.mkdir(parents=True, exist_ok=True)
+    for s in sittings:
+        (d / f"{s['id']}.json").write_text(json.dumps([record(c) for c in s["claims"]], ensure_ascii=False, separators=(",", ":")))
+    (d / "index.json").write_text(json.dumps(sitting_index(sittings), ensure_ascii=False, separators=(",", ":")))
 
 
 def rail(sittings, current=None):
-    items = []
+    lis = []
     for s in sittings:
         cur = ' aria-current="page"' if s["id"] == current else ""
         d = s["fecha"]
-        items.append(f'<li><a href="/sitting/{s["id"]}.html"{cur}><span class="r-type">Plenary</span>'
-                     f'<span class="r-date"><span class="r-day">{int(d[8:10])}</span><span class="r-mon">{MONTHS[int(d[5:7])]} {d[:4]}</span></span>'
-                     f'<span class="r-org">{esc(s["topic"])}</span>{C.stack(C.counts(c["v"] for c in s["claims"]), "mini-stack")}'
-                     f'<span class="r-n">{plural(len(s["claims"]), "claim")}</span></a></li>')
-    return f'<ol class="rail" id="rail">{"".join(items)}</ol>'
+        lis.append(f'<li><a href="/sitting/{s["id"]}.html" data-s="{esc(s["id"])}"{cur}><span class="r-type">Plenary · Parliament</span>'
+                   f'<span class="r-date"><span class="r-day">{int(d[8:10])}</span><span class="r-mon">{MONTHS[int(d[5:7])]} {d[:4]}</span></span>'
+                   f'<span class="r-org">Plenary sitting</span>{C.stack(C.counts(c["v"] for c in s["claims"]), "mini-stack")}'
+                   f'<span class="r-n">{plural(len(s["claims"]), "claim")}</span></a></li>')
+    return f'<ol class="rail" id="rail">{"".join(lis)}</ol>'
 
 
-def sitting_section(s, h="h2"):
+SEL_CHEV = ('<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" '
+            'stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>')
+
+
+def session_block(s):
+    """= facthem.es render_session_block: js/home.js fills the same ids."""
     cs = s["claims"]
     cnt = C.counts(c["v"] for c in cs)
     url = f"{C.BASE_URL}/sitting/{s['id']}.html"
-    title = f"European Parliament plenary · {dlong(s['fecha'])}"
+    title = sitting_title(s)
+    stack = "".join(
+        f'<button type="button" class="{"hatch" if k in C.HATCH else ""}" style="--c:{col};--w:{cnt.get(k, 0)}" '
+        f'data-v="{k}" aria-label="{esc(lg)}" title="{esc(lg)}: {cnt.get(k, 0)}"{"" if cnt.get(k) else " hidden"}></button>'
+        for k, _s, lg, _i, col in C.VERDICTS)
+    msel = lambda id_, label, aria: (f'<div class="msel" id="{id_}"><button type="button" class="msel-btn" aria-haspopup="true" aria-expanded="false">'  # noqa: E731
+                                     f'<span class="msel-label">{label}</span><span class="msel-n" hidden></span>{SEL_CHEV}</button>'
+                                     f'<div class="msel-pop" role="group" aria-label="{aria}" hidden></div></div>')
+    actions = (f'<a class="btn btn-ghost btn-sm" href="{esc(s["cre"])}" target="_blank" rel="noopener">Verbatim report ↗</a>'
+               + C.share(url, f"{title}: {len(cs)} claims fact-checked on Facthem", "<span>Share</span>"))
     cards = "".join(card_of(c, True, i) for i, c in enumerate(cs))
-    return (f'<section class="session" id="session" data-cards><header class="session-head"><div><p class="eyebrow">Plenary sitting</p>'
-            f'<{h} id="session-title">{esc(title)}</{h}></div><div class="session-actions">'
-            f'{C.share(url, f"{title}: {len(cs)} claims fact-checked on Facthem", "<span>Share</span>")}</div></header>'
-            f'<div class="panel"><div class="panel-controls">{filters(cs, countries=True)}'
-            f'<p class="panel-count"><strong data-n>{len(cs)}</strong> claims</p></div>'
-            f'{C.stack(cnt)}{C.legend(cnt)}</div><div class="grid" id="grid">{cards}</div>'
-            f'<p class="empty" data-empty hidden>No claims match these filters.</p></section>')
+    return f"""<section class="session" id="session" aria-labelledby="session-title" data-ids="{esc(s['id'])}">
+<header class="session-head"><div><p class="eyebrow" id="s-eyebrow">European Parliament · 10th term</p>
+<h2 id="session-title">{esc(title)}</h2></div>
+<div class="session-actions" id="s-actions">{actions}</div></header>
+<div class="panel" id="panel">
+<div class="panel-toggle-row"><button type="button" class="filters-toggle" id="filters-toggle" aria-expanded="false" aria-controls="panel-controls"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 6h16M8 12h12M12 18h8"/></svg>Filters<span class="ft-badge" id="ft-badge" hidden></span><svg class="chev" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></button><span class="ft-count" id="ft-count"><strong>{len(cs)}</strong> claims</span></div>
+<div class="panel-controls" id="panel-controls">
+{msel("f-res", "Verdict", "Filter by verdict")}
+{msel("f-tema", "Topic", "Filter by topic")}
+{msel("f-party", "Group", "Filter by political group")}
+<label class="search">{C.ICON_SEARCH}<input id="f-q" type="search" placeholder="Search" aria-label="Search this sitting" /></label>
+<button type="button" class="link-btn" id="f-clear" hidden>Clear</button>
+<p class="panel-count" id="count-line" aria-live="polite"><strong>{len(cs)}</strong> claims</p>
+</div>
+<div class="stack" id="x-stack" role="img">{stack}</div>
+{C.legend(cnt).replace('<ul class="legend">', '<ul class="legend" id="x-legend">', 1)}
+</div>
+<div class="grid" id="grid">{cards}</div>
+</section>"""
+
+
+def sittings_json(sittings):
+    return json.dumps(sitting_index(sittings), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+
+
+CAL_ICON = ('<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">'
+            '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>')
 
 
 def home(sittings, meps, n_claims_total):
+    """= facthem.es templates/index.html: hero with mist, rail + calendar, latest sitting."""
     latest = sittings[0]
-    active = [m for m in meps if m["active"] and not m["commission"]]
+    active = [m for m in meps if m["active"] and m["is_mep"]]
     hero = (
         '<section class="hero" aria-labelledby="hero-title"><div class="hero-art" aria-hidden="true">'
         '<img src="/assets/portada.webp" alt="" fetchpriority="high" /></div><div class="hero-inner">'
         '<p class="eyebrow">European Parliament fact-checker</p><h1 id="hero-title" class="logo">Facthem EU</h1>'
-        '<p class="hero-sub">What MEPs say, checked against the data.<br><strong>What they earn, in the open.</strong></p>'
+        '<p class="hero-sub">What MEPs say, checked against the data, and what they earn.<br><strong>Truly neutral.</strong></p>'
         '<div class="hero-ctas"><a class="btn btn-primary" href="#session">See the latest sitting <span aria-hidden="true">→</span></a>'
-        '<a class="btn btn-ghost" href="/meps.html">Find your MEP</a>'
         '<a class="btn btn-ghost" href="/methodology.html">How we check</a></div>'
-        f'<dl class="hero-stats"><div><dt>Claims checked</dt><dd>{n_claims_total:,}</dd></div>'
-        f'<div><dt>MEPs</dt><dd>{len(active)}</dd></div><div><dt>Countries</dt><dd>27</dd></div></dl></div></section>')
+        f'<dl class="hero-stats"><div><dt>Claims checked</dt><dd data-count="{n_claims_total}">{n_claims_total:,}</dd></div>'
+        f'<div><dt>Sittings</dt><dd data-count="{len(sittings)}">{len(sittings)}</dd></div>'
+        f'<div><dt>MEPs</dt><dd data-count="{len(active)}">{len(active)}</dd></div></dl></div></section>')
     body = (f'{hero}<main id="main"><section class="rail-wrap" aria-label="Sittings"><div class="rail-head">'
             '<h2 class="section-label">Recent sittings</h2><div class="rail-nav">'
             '<button type="button" class="icon-btn" data-rail="-1" aria-label="Earlier">←</button>'
-            '<button type="button" class="icon-btn" data-rail="1" aria-label="Later">→</button></div></div>'
-            f'{rail(sittings, latest["id"])}</section>{sitting_section(latest)}</main>')
+            '<button type="button" class="icon-btn" data-rail="1" aria-label="Later">→</button>'
+            f'<button type="button" class="btn btn-ghost btn-sm cal-btn" id="cal-btn" aria-expanded="false" aria-controls="cal">{CAL_ICON}Calendar</button>'
+            '<div class="cal" id="cal" hidden></div></div></div>'
+            f'{rail(sittings, latest["id"])}</section>{session_block(latest)}</main>'
+            f'<script type="application/json" id="sessions-index">{sittings_json(sittings)}</script>')
     site = {"@context": "https://schema.org", "@type": "WebSite", "name": "Facthem EU", "url": C.BASE_URL,
             "inLanguage": "en", "description": "Fact-checks of what Members of the European Parliament say, and what they earn.",
             "potentialAction": {"@type": "SearchAction", "target": C.BASE_URL + "/meps.html?q={q}", "query-input": "required name=q"},
             "publisher": {"@type": "Organization", "name": "Facthem EU", "url": C.BASE_URL, "logo": C.BASE_URL + "/assets/android-chrome-512x512.png",
                           "sameAs": ["https://x.com/facthem_eu", "https://www.tiktok.com/@facthem_eu", "https://www.youtube.com/@facthem_eu"]}}
-    doc("index.html", body=body, active="sittings", body_class="home", scripts=("js/ui.js", "js/filters.js"),
-        extra=f"<script>{C.REDIRECT_JS}</script>",
-        title="Facthem EU — What MEPs say, fact-checked | European Parliament",
+    doc("index.html", body=body, active="sittings", body_class="home", scripts=("js/ui.js", "js/home.js", "js/mist.js"),
+        extra=f"<script>{C.REDIRECT_JS}</script><link rel=\"preload\" as=\"image\" href=\"/assets/portada.webp\" fetchpriority=\"high\" />",
+        title="Facthem EU — What MEPs say, fact-checked, and what they earn",
         description=("We fact-check what Members of the European Parliament say in plenary, claim by claim, with sources. "
-                     "Plus every MEP's pay, committees and record."), jsonld=(site,))
+                     "Plus every MEP's salary, committees and record."), jsonld=(site,))
 
 
 def sitting_page(s, sittings):
-    nav, bc = C.crumbs(("Sittings", "/"), (f"Plenary · {dshort(s['fecha'])}", None))
-    il = {"@context": "https://schema.org", "@type": "ItemList", "name": f"Fact-checked claims, EP plenary {dlong(s['fecha'])}",
-          "numberOfItems": len(s["claims"]),
-          "itemListElement": [{"@type": "ListItem", "position": i + 1, "url": C.BASE_URL + c["url"]} for i, c in enumerate(s["claims"])]}
-    body = (f'<main class="page sesion-page" id="main">{nav}<section class="rail-wrap" aria-label="Sittings">{rail(sittings, s["id"])}</section>'
-            f'{sitting_section(s, "h1")}</main>')
-    cnt = C.counts(c["v"] for c in s["claims"])
-    doc(f"sitting/{s['id']}.html", body=body, active="sittings", scripts=("js/ui.js", "js/filters.js"),
-        title=f"European Parliament plenary {dlong(s['fecha'])}: {len(s['claims'])} claims fact-checked | Facthem",
-        description=(f"Every verifiable claim made in the European Parliament plenary of {dlong(s['fecha'])}, checked: "
-                     f"{cnt.get('CONFIRMED', 0)} confirmed, {cnt.get('FALSE', 0)} false, {cnt.get('OVERESTIMATED', 0)} overstated."),
-        jsonld=(il, bc))
+    """= facthem.es generate_session_pages."""
+    i = sittings.index(s)
+    newer, older = (sittings[i - 1] if i > 0 else None), (sittings[i + 1] if i + 1 < len(sittings) else None)
+    nav = ('<nav class="s-nav" aria-label="Other sittings">'
+           + (f'<a class="btn btn-ghost btn-sm" href="/sitting/{older["id"]}.html" rel="prev">← {esc(sitting_title(older))}</a>' if older else "<span></span>")
+           + (f'<a class="btn btn-ghost btn-sm" href="/sitting/{newer["id"]}.html" rel="next">{esc(sitting_title(newer))} →</a>' if newer else "<span></span>")
+           + "</nav>")
+    title_s = sitting_title(s)
+    cnt = Counter(c["v"] for c in s["claims"])
+    bits = [f"{cnt[v[0]]} {v[2].lower()}" for v in C.VERDICTS if cnt[v[0]]]
+    body = (f'<main id="main"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Sittings</a><span>/</span>'
+            f'<span>{esc(title_s)}</span></nav>{session_block(s)}{nav}</main>'
+            f'<script type="application/json" id="sessions-index">{sittings_json(sittings)}</script>')
+    url = f"{C.BASE_URL}/sitting/{s['id']}.html"
+    title = f"European Parliament plenary of {dlong(s['fecha'])}: {plural(len(s['claims']), 'claim')} fact-checked | Facthem"
+    desc = f"Fact-check of the {len(s['claims'])} claims made in the European Parliament plenary of {dlong(s['fecha'])}: {', '.join(bits)}. Each with its sources."
+    ld = [{"@context": "https://schema.org", "@type": "CollectionPage", "url": url, "name": title, "description": desc,
+           "datePublished": s["fecha"], "inLanguage": "en", "isPartOf": {"@type": "WebSite", "name": "Facthem EU", "url": C.BASE_URL},
+           "mainEntity": {"@type": "ItemList", "numberOfItems": len(s["claims"]), "itemListElement": [
+               {"@type": "ListItem", "position": j + 1, "url": C.BASE_URL + c["url"], "name": BC._truncate_words(c["text"], 110)}
+               for j, c in enumerate(s["claims"])]}},
+          {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+              {"@type": "ListItem", "position": 1, "name": "Sittings", "item": f"{C.BASE_URL}/"},
+              {"@type": "ListItem", "position": 2, "name": title_s}]}]
+    doc(f"sitting/{s['id']}.html", body=body, active="sittings", body_class="sesion-page", scripts=("js/ui.js", "js/home.js"),
+        title=title, description=desc, jsonld=ld)
+
+
+def person_li(m, i=0):
+    """= facthem.es directory item (+ data-c: the country filter)."""
+    g = C.group_of(m["group"])
+    k = len(m["claims"])
+    q = BC.slugify_politician(f"{m['name']} {m['party']} {g[0]} {m['country']}").replace("-", " ")
+    meta = " · ".join(esc(x) for x in (group_label(m), (C.flag(m["country"]) + " " + m["country"]) if m["country"] else "") if x)
+    stats = f'<span class="person-k">{plural(k, "claim")}</span>' if k else ""
+    return (f'<li><a class="person" href="{m["url"]}" data-o="{esc(m["sort"])}" data-p="{esc(group_label(m) or "Other")}" '
+            f'data-c="{esc(m["country"])}" data-k="{k}" data-q="{esc(q)}"><img src="{m["photo"]}" alt="" loading="lazy" width="44" height="44" />'
+            f'<span class="person-txt"><span class="person-name">{esc(m["name"])}</span><span class="person-meta"><span class="pdot" '
+            f'style="--pc:{g[2]}"></span>{meta}</span></span><span class="person-stats">{stats}</span></a></li>')
+
+
+def vip(m, i=0):
+    g = C.group_of(m["group"])
+    lazy = ' loading="lazy"' if i >= 4 else ""
+    k = len(m["claims"])
+    return (f'<li><a class="vip" href="{m["url"]}"><img src="{m["photo"]}" alt="" width="88" height="88"{lazy} />'
+            f'<span class="vip-name">{esc(m["name"])}</span><span class="vip-meta"><span class="pdot" style="--pc:{g[2]}"></span>'
+            f'{esc(g[0])} · {C.flag(m["country"])} {esc(m["country"])}</span>'
+            f'<span class="vip-stats"><span>{plural(k, "claim")}</span><span>{C.eur(C.PAY["gross_month"])}/month</span></span></a></li>')
 
 
 def directory(meps):
-    active = sorted([m for m in meps if m["active"] and not m["commission"]], key=lambda m: m["sort"])
+    """= facthem.es generate_directory: the most-checked MEP of each group up top; the full
+    list (prerendered, A–Z) shows when the reader searches, filters or reorders."""
+    active = sorted([m for m in meps if m["active"] and m["is_mep"]], key=lambda m: m["sort"])
     tops = []
     for code in C.GROUPS:
-        best = max((m for m in active if m["group"] == code), key=lambda m: len(m["claims"]), default=None)
+        best = max((m for m in active if m["group"] == code), key=lambda m: (len(m["claims"]), m["name"]), default=None)
         if best and best["claims"]:
             tops.append(best)
-    cg = Counter(m["group"] for m in active)
+    tops.sort(key=lambda m: -len(m["claims"]))
+    cg = Counter(group_label(m) for m in active)
     cc = Counter(m["country"] for m in active)
-    gsel = select("g", "Group", [(k, C.group_of(k)[0], cg[k]) for k in C.GROUPS if cg[k]])
-    csel = select("c", "Country", [(k, f"{C.flag(k)} {k}", cc[k]) for k in sorted(cc) if k])
-    osel = ('<label class="select"><span class="sr">Order</span><select data-order><option value="az">A–Z</option>'
-            '<option value="k">Most claims</option></select></label>')
-    body = (f'<main class="page" id="main"><header class="page-head"><h1>Members of the European Parliament</h1>'
-            f'<p class="muted">All {len(active)} MEPs: what they said in plenary, fact-checked, and what they earn.</p></header>'
-            f'<div class="dir-bar" data-dir><label class="search search-lg">{C.ICON_SEARCH}<span class="sr">Search MEPs</span>'
-            f'<input data-q type="search" placeholder="Search a name, party, group or country" autocomplete="off" /></label>'
-            f'<div class="quiet-filters">{gsel}{csel}{osel}</div><p class="panel-count"><strong data-n>{len(active)}</strong> MEPs</p></div>'
-            f'<section class="dir-top" aria-labelledby="dir-top-h"><h2 id="dir-top-h" class="dir-top-h">Most fact-checked in each group</h2>'
-            f'<ul class="vips">{"".join(map(vip, tops))}</ul></section>'
-            f'<ul class="dir" id="dir">{"".join(person_li(m, i) for i, m in enumerate(active))}</ul>'
-            f'<p class="empty" data-empty hidden>No MEP matches.</p></main>')
-    il = {"@context": "https://schema.org", "@type": "ItemList", "name": "Members of the European Parliament", "numberOfItems": len(active),
-          "itemListElement": [{"@type": "ListItem", "position": i + 1, "url": C.BASE_URL + m["url"], "name": m["name"]} for i, m in enumerate(active)]}
-    doc("meps.html", body=body, active="meps", scripts=("js/ui.js", "js/directory.js"),
-        title="All 720 MEPs: salary, committees and fact-checked claims | Facthem",
-        description="Directory of every Member of the European Parliament by country and political group, with their pay, committees and fact-checked claims.",
-        jsonld=(il,))
+    gopts = "".join(f'<option value="{esc(k)}">{esc(k)} ({n})</option>' for k, n in cg.most_common())
+    copts = "".join(f'<option value="{esc(k)}">{C.flag(k)} {esc(k)} ({cc[k]})</option>' for k in sorted(cc) if k)
+    body = f"""<main class="page" id="main">
+<header class="page-head"><h1>MEPs</h1>
+<p class="muted">The {len(active)} Members of the European Parliament: their fact-checked claims and their pay.</p></header>
+<div class="dir-bar">
+<label class="search search-lg">{C.ICON_SEARCH.replace('width="14" height="14"', 'width="16" height="16"')}<span class="sr">Search MEPs</span>
+<input id="d-q" type="search" placeholder="Search a name, a party, a group or a country" autocomplete="off" /></label>
+<div class="quiet-filters">
+<label class="select"><span class="sr">Group</span><select id="d-p"><option value="">Group</option>{gopts}</select></label>
+<label class="select"><span class="sr">Country</span><select id="d-c"><option value="">Country</option>{copts}</select></label>
+<label class="select"><span class="sr">Order</span><select id="d-o"><option value="az">A–Z</option><option value="k">Most claims</option></select></label>
+</div>
+<p class="panel-count" id="d-n" aria-live="polite"><strong>{len(active)}</strong> MEPs</p>
+</div>
+<section class="dir-top" id="dir-top" aria-labelledby="dir-top-h"><h2 id="dir-top-h" class="dir-top-h">The most fact-checked in each group</h2>
+<ul class="vips">{''.join(vip(m, i) for i, m in enumerate(tops))}</ul>
+<p class="dir-more"><button type="button" class="btn btn-ghost" id="d-more">Search to show more <span class="muted">· {len(active)} MEPs</span></button></p></section>
+<ul class="dir" id="dir" hidden>{''.join(person_li(m, i) for i, m in enumerate(active))}</ul>
+<noscript><style>#dir[hidden] {{ display: grid !important; }} .dir-more {{ display: none; }}</style></noscript>
+<p class="empty" id="d-empty" hidden>No MEP matches the search.</p>
+</main>"""
+    url = f"{C.BASE_URL}/meps.html"
+    title = "All 720 MEPs: fact-checked claims and salaries | Facthem"
+    desc = (f"The {len(active)} Members of the European Parliament by country and political group: their fact-checked "
+            "claims in plenary and their pay, monthly and yearly.")
+    ld = [{"@context": "https://schema.org", "@type": "CollectionPage", "url": url, "name": title, "description": desc,
+           "isPartOf": {"@type": "WebSite", "name": "Facthem EU", "url": C.BASE_URL},
+           "mainEntity": {"@type": "ItemList", "numberOfItems": len(active), "itemListElement": [
+               {"@type": "ListItem", "position": i + 1, "url": C.BASE_URL + m["url"], "name": m["name"]} for i, m in enumerate(active)]}},
+          {"@context": "https://schema.org", "@type": "Dataset", "name": "Salaries of Members of the European Parliament",
+           "description": "Monthly and yearly salary, allowances and committee roles of the Members of the European Parliament.",
+           "url": url, "inLanguage": "en", "keywords": ["MEP salary", "MEP pay", "European Parliament salaries", "MEP allowances"],
+           "publisher": {"@type": "Organization", "name": "Facthem EU", "url": C.BASE_URL},
+           "variableMeasured": ["monthly salary", "yearly salary", "general expenditure allowance", "daily allowance"]}]
+    doc("meps.html", body=body, active="meps", scripts=("js/ui.js", "js/directory.js"), title=title, description=desc, jsonld=ld)
 
 
 def hub_page(kind, key, meps, sittings):
@@ -757,67 +951,28 @@ def methodology_page():
 
 
 def statistics_page(claims, meps, dash):
-    last = max(c['sitting']['fecha'] for c in claims)
-    cnt = C.counts(c["v"] for c in claims)
-    n = len(claims)
-    def table(rows, head, link):
-        trs = "".join(f'<tr><th scope="row">{link(k)}</th><td>{len(cs)}</td><td>{bad_share(cs)}%</td>'
-                      f'<td class="st-bar">{C.stack(C.counts(c["v"] for c in cs), "mini-stack")}</td></tr>' for k, cs in rows)
-        return (f'<table class="sal-table st-table"><thead><tr><th scope="col">{head}</th><th scope="col">Claims</th>'
-                f'<th scope="col">False or overstated</th><th scope="col"><span class="sr">Verdicts</span></th></tr></thead><tbody>{trs}</tbody></table>')
-    def grouped(key):
-        d = defaultdict(list)
-        for c in claims:
-            k = key(c)
-            if k:
-                d[k].append(c)
-        return sorted(d.items(), key=lambda kv: -len(kv[1]))
-    by_group = grouped(lambda c: c["mep"]["group"] or ("Commission" if c["mep"]["commission"] else ""))
-    by_country = grouped(lambda c: c["mep"]["country"])
-    by_topic = grouped(lambda c: c["tema"])
-    top = sorted((m for m in meps if len(m["claims"]) >= 5), key=lambda m: (-bad_share(m["claims"]), -len(m["claims"]), m["name"]))[:10]
-    glink = lambda k: (f'<a href="/group/{C.group_of(k)[3]}.html">{esc(C.group_of(k)[0])}</a>' if k in C.GROUPS else esc(k))
-    clink = lambda k: f'<a href="/country/{C.country_slug(k)}.html">{C.flag(k)} {esc(k)}</a>' if k in C.COUNTRIES else esc(k)
-    tlink = lambda k: esc(C.topic_label(k))
-    mrows = "".join(f'<tr><th scope="row"><a href="{m["url"]}">{esc(m["name"])}</a><small>{esc(C.group_of(m["group"])[0])} · {esc(m["country"])}</small></th>'
-                    f'<td>{len(m["claims"])}</td><td>{bad_share(m["claims"])}%</td><td class="st-bar">{C.stack(C.counts(c["v"] for c in m["claims"]), "mini-stack")}</td></tr>'
-                    for m in top)
-    first, last = min(c["sitting"]["fecha"] for c in claims), max(c["sitting"]["fecha"] for c in claims)
+    """= facthem.es generate_stats_page: the dashboard prerendered by js/stats.js under Node
+    (the function the browser uses), with the stats JSON embedded for the no-Node case."""
+    last = max(c["sitting"]["fecha"] for c in claims)
     people = {m["name"]: m["url"] for m in meps}
+    stats = {**dash, **stats_last_month(claims, last)}
+    inner = ""
     try:
-        cards = subprocess.run(
+        inner = subprocess.run(
             ["node", "-e", "const {renderStats}=require(process.argv[1]);let d='';"
              "process.stdin.on('data',c=>d+=c).on('end',()=>{const x=JSON.parse(d);process.stdout.write(renderStats(x.s,x.p))})",
              str(OUT / "js" / "stats.js")],
-            input=json.dumps({"s": {**dash, **stats_last_month(claims, last)}, "p": people}), capture_output=True, text=True, check=True, timeout=60).stdout
-    except Exception as e:  # noqa: BLE001  the page still works: stats.js renders from #stats-data
-        print(f"  ! stats prerender failed ({e}); cards render client-side")
-        cards = ""
-    data = json.dumps(dash, ensure_ascii=False).replace("</", "<\\/")
-    body = (f'<main class="page" id="main"><div id="stats">{cards}</div>'
-            f'<script type="application/json" id="stats-data">{data}</script>'
-            f'<div class="page-narrow st-more"><h2 class="st-more-h">Breakdowns</h2>'
-            f'<p class="muted">{n:,} claims made in {len({c["sitting"]["id"] for c in claims})} European Parliament plenary sittings '
-            f'between {dlong(first)} and {dlong(last)}.</p>'
-            f'<dl class="hub-stats"><div><dt>Claims checked</dt><dd>{n:,}</dd></div>'
-            f'<div><dt>Confirmed</dt><dd>{round(100 * (cnt.get("CONFIRMED", 0) + cnt.get("CONFIRMED_WITH_NUANCE", 0)) / n)}%</dd></div>'
-            f'<div><dt>False or overstated</dt><dd>{bad_share(claims)}%</dd></div>'
-            f'<div><dt>Speakers checked</dt><dd>{len({c["mep"]["id"] for c in claims})}</dd></div></dl>'
-            f'<section class="p-sec"><h2>All verdicts</h2>{C.stack(cnt, "stack stack-static")}{C.legend(cnt)}</section>'
-            f'<section class="p-sec"><h2>By political group</h2>{table(by_group, "Group", glink)}</section>'
-            f'<section class="p-sec"><h2>Most often false or overstated <span class="muted">· MEPs with 5+ claims</span></h2>'
-            f'<table class="sal-table st-table"><thead><tr><th scope="col">MEP</th><th scope="col">Claims</th><th scope="col">False or overstated</th>'
-            f'<th scope="col"><span class="sr">Verdicts</span></th></tr></thead><tbody>{mrows}</tbody></table></section>'
-            f'<section class="p-sec"><h2>By country</h2>{table(by_country, "Country", clink)}</section>'
-            f'<section class="p-sec"><h2>By topic</h2>{table(by_topic, "Topic", tlink)}</section></div></main>')
-    ds = {"@context": "https://schema.org", "@type": "Dataset", "name": "Facthem EU: fact-checked claims by MEPs",
-          "description": f"{n} claims by Members of the European Parliament, with verdicts, by group, country and topic.",
-          "url": C.BASE_URL + "/statistics.html", "creator": {"@type": "Organization", "name": "Facthem EU", "url": C.BASE_URL},
-          "temporalCoverage": f"{first}/{last}", "license": "https://creativecommons.org/licenses/by/4.0/"}
-    doc("statistics.html", body=body, active="statistics", scripts=("js/ui.js", "js/stats.js"), title="European Parliament fact-check statistics: which groups and MEPs get it wrong | Facthem",
-        description=f"{n:,} MEP claims fact-checked: {bad_share(claims)}% false or overstated. Breakdown by political group, country, topic and MEP.",
-        jsonld=(ds,))
-
+            input=json.dumps({"s": stats, "p": people}), capture_output=True, text=True, check=True, timeout=60).stdout
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! statistics not prerendered ({e}); the browser renders them")
+    data = json.dumps(stats, ensure_ascii=False).replace("</", "<\\/")
+    body = (f'<main class="page" id="main"><div id="stats">{inner}</div></main>'
+            f'<script type="application/json" id="stats-data">{data}</script>')
+    n = dash.get("total_claims") or len(claims)
+    doc("statistics.html", body=body, active="statistics", scripts=("js/ui.js", "js/stats.js"),
+        title="European Parliament fact-check statistics | Facthem",
+        description=(f"{n:,} MEP claims fact-checked: the group and the MEP with the most false claims, the most "
+                     "contested topics, truth rate and more."))
 
 def _inner(src, cls):
     """Content of the old page's <div class="{cls}"> up to the footer, minus its chrome."""
@@ -919,6 +1074,7 @@ def seo_files():
 # (fact_them_fr, redesign 2026; ui.js with its strings in English). css/eu.css is the
 # EU skin. Only what the new pages use is published.
 ASSETS = ["css/site.css", "css/eu.css", "js/ui.js", "js/filters.js", "js/directory.js", "js/stats.js", "js/doc.js",
+          "js/home.js", "js/claim.js", "js/profile.js", "js/mist.js",
           "assets/portada.webp", "assets/favicon.ico", "assets/favicon-16x16.png", "assets/favicon-32x32.png",
           "assets/apple-touch-icon.png", "assets/android-chrome-192x192.png", "assets/android-chrome-512x512.png",
           "assets/site.webmanifest", "assets/person.svg", "CNAME"]
@@ -1025,15 +1181,16 @@ def main():
     people_json(profiles)
     claim_ids(claims)
 
-    by_sm = defaultdict(list)
+    by_sitting = defaultdict(list)
     for c in claims:
-        by_sm[(c["sitting"]["id"], c["mep"]["id"])].append(c)
+        by_sitting[c["sitting"]["id"]].append(c)
+    write_sitting_data(sittings)
 
     home(sittings, profiles, len(claims))
     for s in sittings:
         sitting_page(s, sittings)
     for c in claims:
-        claim_page(c, c["sitting"], by_sm)
+        claim_page(c, by_sitting)
     for m in profiles:
         profile_page(m)
     directory(profiles)

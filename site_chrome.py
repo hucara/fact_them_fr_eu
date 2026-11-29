@@ -55,22 +55,21 @@ VERDICTS = [
     ("CONFIRMED_WITH_NUANCE", "With nuance",    "Confirmed with nuance",  "≈", "var(--v-matiz)"),
     ("OVERESTIMATED",         "Overstated",     "Overstated",             "↑", "var(--v-sobre)"),
     ("UNDERESTIMATED",        "Understated",    "Understated",            "↓", "var(--v-sub)"),
-    ("IMPRECISE",             "Inaccurate",     "Inaccurate",             "~", "var(--v-impreciso)"),
-    ("OUT_OF_CONTEXT",        "Out of context", "Out of context",         "⋯", "var(--v-descontext)"),
     ("FALSE",                 "False",          "False",                  "✕", "var(--v-falso)"),
     ("UNVERIFIABLE",          "Unverifiable",   "Unverifiable",           "?", "var(--v-nv)"),
 ]
 VK = {v[0]: v for v in VERDICTS}
 HATCH = {"UNDERESTIMATED"}
-BAD = {"FALSE", "OVERESTIMATED", "IMPRECISE", "OUT_OF_CONTEXT"}
+BAD = {"FALSE", "OVERESTIMATED", "UNDERESTIMATED"}
+# Retired on facthem.es too (RETIRED_VERDICTS): the pipeline no longer emits them and no EU
+# verification uses them. Old values still map to a current verdict instead of disappearing.
+RETIRED = {"IMPRECISE": "OVERESTIMATED", "OUT_OF_CONTEXT": "CONFIRMED_WITH_NUANCE"}
 
 VERDICT_WHAT = {
     "CONFIRMED":             "The data supports the claim.",
     "CONFIRMED_WITH_NUANCE": "Essentially true, but it lacks context or precision.",
     "OVERESTIMATED":         "The real figure is lower than claimed.",
     "UNDERESTIMATED":        "The real figure is higher than claimed.",
-    "IMPRECISE":             "The claim contains inaccurate data.",
-    "OUT_OF_CONTEXT":        "The data is real, but out of context it changes meaning.",
     "FALSE":                 "The data contradicts the claim.",
     "UNVERIFIABLE":          "There isn't enough public data to check it.",
 }
@@ -141,6 +140,7 @@ def eur(x, dec=0):
 
 def verdict_key(resultado):
     k = str(resultado or "").strip().upper().replace(" ", "_")
+    k = RETIRED.get(k, k)
     return k if k in VK else "UNVERIFIABLE"
 
 
@@ -150,8 +150,8 @@ def topic_label(t):
     return TOPICS.get(t) or str(t).replace("_", " ").strip().capitalize()
 
 
-VERDICT_EMOJI = {"CONFIRMED": "✅", "CONFIRMED_WITH_NUANCE": "⚠️", "FALSE": "❌", "OUT_OF_CONTEXT": "🟠",
-                 "IMPRECISE": "🔸", "UNVERIFIABLE": "❓", "OVERESTIMATED": "🟠", "UNDERESTIMATED": "🟠"}
+VERDICT_EMOJI = {"CONFIRMED": "✅", "CONFIRMED_WITH_NUANCE": "⚠️", "FALSE": "❌", "UNVERIFIABLE": "❓",
+                 "OVERESTIMATED": "🟠", "UNDERESTIMATED": "🟠"}
 
 
 def share_text(name, party, text, verdict, verb=T["said"]):
@@ -300,7 +300,7 @@ def topbar(active=""):
         f'<button type="button" class="menu-btn" aria-expanded="false" aria-controls="mnav" aria-label="{T["menu"]}">'
         '<span></span><span></span><span></span></button>'
         '</div></header>'
-        f'<nav class="mnav" id="mnav" aria-label="{T["menu"]}" hidden>{_psearch("psearch-menu")}{mlinks}</nav>')
+        f'<nav class="mnav" id="mnav" aria-label="{T["menu"]}" hidden>{mlinks}</nav>')
 
 
 def footer():
