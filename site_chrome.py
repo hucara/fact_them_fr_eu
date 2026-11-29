@@ -318,6 +318,7 @@ def footer():
         '<a href="https://www.tiktok.com/@facthem_eu" target="_blank" rel="noopener">TikTok</a>'
         '<a class="footer-email" href="#" data-u="contact" data-d="facthem.es">Contact</a>'
         f'<span class="footer-support">{T["support"]} '
+        '<a href="https://paypal.me/hcasero" target="_blank" rel="noopener">PayPal</a> · '
         '<a href="https://ko-fi.com/hugocasero" target="_blank" rel="noopener">Ko-fi</a></span></div>'
         f'<p class="footer-note">{T["footer_note"]}</p>'
         '<p class="footer-note">MEP photos © European Union – EP.</p>'

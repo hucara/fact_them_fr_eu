@@ -757,7 +757,8 @@ def person_li(m, i=0):
     k = len(m["claims"])
     q = BC.slugify_politician(f"{m['name']} {m['party']} {g[0]} {m['country']}").replace("-", " ")
     meta = " · ".join(esc(x) for x in (group_label(m), (C.flag(m["country"]) + " " + m["country"]) if m["country"] else "") if x)
-    stats = f'<span class="person-k">{plural(k, "claim")}</span>' if k else ""
+    stats = (f'<span class="person-k">{plural(k, "claim")}</span>' if k else "") + \
+        (f'<span class="person-sal">{C.eur(C.PAY["gross_month"])}/month</span>' if m["is_mep"] else "")
     return (f'<li><a class="person" href="{m["url"]}" data-o="{esc(m["sort"])}" data-p="{esc(group_label(m) or "Other")}" '
             f'data-c="{esc(m["country"])}" data-k="{k}" data-q="{esc(q)}"><img src="{m["photo"]}" alt="" loading="lazy" width="44" height="44" />'
             f'<span class="person-txt"><span class="person-name">{esc(m["name"])}</span><span class="person-meta"><span class="pdot" '
@@ -986,6 +987,7 @@ def _inner(src, cls):
     body = src[src.index(f'<div class="{cls}">') + len(f'<div class="{cls}">'):src.index('<footer')]
     body = body[:body.rindex("</div>")]
     body = re.sub(r'<div class="(legal|blog)-divider"></div>', "", body)
+    body = body.replace('class="donate-btn"', 'class="btn btn-ghost btn-sm"')   # = facthem.es support buttons
     return body.replace('aria-label="Contact address"></a>', 'data-u="contact" data-d="facthem.es">contact</a>')
 
 
