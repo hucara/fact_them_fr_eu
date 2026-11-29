@@ -1,0 +1,126 @@
+/* facthem.eu skin over facthem.es css/site.css (redesign 2026).
+   Only tokens and the few EU-only components live here; everything else is shared.
+   Palette: deep navy (EU flag field) and EU gold (stars, Justice's blindfold), from DESIGN.md. */
+:root {
+  --bg: #0b111a;
+  --bg-2: #0f1722;
+  --surface: #131d2a;
+  --surface-2: #1a2636;
+  --line: #22324a;
+  --line-2: #33496a;
+  --text: #dfe7f1;
+  --text-2: #a6b5c7;
+  --muted: #74859b;
+  --accent: #e0b43a;
+  --accent-ink: #0b111a;
+  --v-nv: #55657a;
+  --logo: linear-gradient(135deg, #f3d77e 0%, #c99a1e 100%);
+}
+.btn-primary:hover { background: #fff8e6; }
+.wordmark { text-decoration: none; white-space: nowrap; }
+
+/* The EU hero is not mirrored: Justice already faces left in portada.webp */
+.hero-art img, .hero-art img:is(*) { transform: none; animation-name: settle-eu;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 28%, #000 70%, transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 28%, #000 70%, transparent 100%); }
+@keyframes settle-eu { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: scale(1); } }
+
+/* Mobile menu: search on top */
+.mnav .psearch { margin: 4px 0 10px; }
+.mnav .psearch-box { width: 100%; }
+
+/* Profile */
+.p-role { margin: 4px 0 0; font-size: 13px; }
+.p-meta a, .p-links a { color: var(--text-2); text-decoration: none; border-bottom: 1px solid var(--line-2); }
+.p-meta a:hover, .p-links a:hover { color: var(--text); border-color: var(--accent); }
+.p-links { margin: 28px 0 4px; font-size: 13px; color: var(--muted); }
+.caption { font-size: 11px; color: var(--muted); }
+.p-roles { margin-top: 28px; }
+.p-roles h3 { margin: 0 0 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.roles-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; }
+.roles-cols > .side-note { grid-column: 1 / -1; margin: 0; }
+.roles li { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.role-k { font-size: 11px; font-weight: 600; color: var(--accent); letter-spacing: .02em; }
+.roles abbr { text-decoration: none; font-weight: 600; color: var(--text); }
+.s-group { margin: 22px 0 0; }
+.s-group-h { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+.s-group-h a { color: var(--text-2); text-decoration: none; }
+.s-group-h a:hover { color: var(--text); }
+.sums-1 { grid-template-columns: 1fr; }
+.c-what { margin: 10px 0 0; font-size: 13px; }
+
+/* Hubs */
+.hub-lede { max-width: 70ch; }
+.hub-stats { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 28px; }
+.hub-stats div { display: flex; flex-direction: column-reverse; min-width: 150px; padding: 14px 16px; border: 1px solid var(--line);
+  border-radius: var(--r); background: var(--bg-2); }
+.hub-stats dt { font-size: 12px; color: var(--muted); }
+.hub-stats dd { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.hub-stats small { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+.hub-split { height: 12px; margin-bottom: 10px; }
+.p-sec { margin-top: 32px; }
+.legend a { color: inherit; text-decoration: none; }
+.legend a:hover { color: var(--text); text-decoration: underline; }
+.pdot-lg { display: inline-block; width: 14px; height: 14px; margin-right: 12px; vertical-align: 4px; }
+
+/* Countries grid */
+.ctry-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.ctry { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 12px; row-gap: 2px;
+  padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-2); text-decoration: none;
+  transition: border-color .2s, background .2s, transform .2s var(--ease); }
+.ctry:hover { border-color: var(--line-2); background: var(--surface); transform: translateY(-2px); }
+.ctry-flag { grid-row: 1 / 3; font-size: 28px; line-height: 1; align-self: center; }
+.ctry-name { font-weight: 650; }
+.ctry-meta { font-size: 12px; color: var(--muted); }
+.ctry .mini-stack { grid-column: 1 / -1; margin-top: 10px; }
+
+/* FAQ (mep-salary.html) */
+.faq { border-bottom: 1px solid var(--line); }
+.faq summary { cursor: pointer; padding: 14px 0; font-weight: 600; list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: '+'; float: right; color: var(--muted); }
+.faq[open] summary::after { content: '−'; }
+.faq p { margin: 0 0 16px; color: var(--text-2); max-width: 70ch; }
+
+@media (max-width: 720px) {
+  .roles-cols { grid-template-columns: 1fr; }
+  .hub-stats div { min-width: calc(50% - 6px); flex: 1; }
+}
+
+/* Claim page: the one-sentence summary an LLM or a reader can quote */
+.c-quote { margin: 0 0 24px; padding: 12px 14px; border-left: 2px solid var(--accent); background: var(--bg-2);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0; font-size: 13px; color: var(--text-2); }
+
+/* Statistics + methodology */
+.st-table td, .st-table th { vertical-align: middle; }
+.st-table a { color: var(--text); text-decoration: none; }
+.st-table a:hover { text-decoration: underline; }
+.st-bar { width: 32%; }
+.st-bar .mini-stack { height: 6px; }
+.verdict-key { list-style: none; padding: 0; margin: 28px 0 0; display: grid; gap: 10px; font-size: 15px; }
+.verdict-key .vtag { margin-right: 8px; }
+
+/* Text pages and archive */
+.text-page .doc-body { max-width: 720px; }
+.text-page .doc-body h1 { margin-bottom: 4px; }
+.blog-post { margin: 40px 0 0; padding-top: 24px; border-top: 1px solid var(--line); }
+.blog-post time { font-size: 13px; color: var(--muted); }
+.archive-nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 28px; }
+.archive-letter { min-width: 32px; padding: 6px 0; text-align: center; border: 1px solid var(--line); border-radius: var(--r-sm);
+  text-decoration: none; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.archive-letter:hover { border-color: var(--line-2); color: var(--text); }
+.archive-letter--current { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.archive-letter--empty { opacity: .35; }
+.arch-mep { margin: 0 0 22px; }
+.arch-mep h2 { margin: 0 0 8px; font-size: 16px; }
+.arch-mep h2 a { color: var(--text); text-decoration: none; }
+.arch-mep ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
+.arch-mep li a { color: var(--text-2); text-decoration: none; }
+.arch-mep li a:hover { color: var(--text); text-decoration: underline; }
+.arch-mep .vtag { transform: scale(.85); transform-origin: left center; margin-right: 2px; }
+
+/* Statistics: cards first (facthem.es .sgrid), breakdown tables after */
+.st-more { margin: 64px auto 0; padding-top: 32px; border-top: 1px solid var(--line); }
+.st-more-h { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+.sc-value a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--line-2); }
+.sc-value a:hover { border-color: var(--accent); }
