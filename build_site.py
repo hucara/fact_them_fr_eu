@@ -11,10 +11,9 @@ countries.html, country/<slug>.html, group/<slug>.html, mep-salary.html, statist
 methodology.html, about/legal/blog, archive*.html, 404.html, sitemaps, robots.txt, llms.txt.
 
 Claim and politician slugs come from build_claims.slugify / slugify_politician, so every
-URL of the previous site is still produced (tools/site_check.py-style parity: see
-REDESIGN_PLAN.md). MEP photos and committees are read from assets/photos and
-data/mep_roles.json, refreshed by tools/fetch_mep_data.py: the build needs no EP access.
-Started as mockup/build_mockup.py; mockup/ is now only a pointer here.
+URL of the previous site is still produced. MEP photos and committees are read from
+assets/photos and data/mep_roles.json, refreshed by tools/fetch_mep_data.py: the build
+needs no EP access. The text of methodology/about/legal/blog lives in content/.
 """
 import argparse
 import json
@@ -500,8 +499,9 @@ def profile_page(m):
         links.append(f'<a href="/country/{C.country_slug(m["country"])}.html">All MEPs from {esc(m["country"])}</a>')
     if known_group:
         links.append(f'<a href="/group/{g[3]}.html">All {esc(g[0])} MEPs</a>')
+    share_line = f"{m['name']} ({g[0]}) on Facthem"
     body = (f'<main class="page page-narrow" id="main">{nav}<header class="p-head"><div class="p-pic">{photo}'
-            f'{C.share(abs_url, f"{m["name"]} ({g[0]}) on Facthem", "<span>Share</span>")}</div>'
+            f'{C.share(abs_url, share_line, "<span>Share</span>")}</div>'
             f'<div class="p-id"><h1>{esc(m["name"])}</h1><p class="p-meta">{meta}</p>'
             f'<p class="p-role muted">{role}</p></div></header>'
             f'<div class="sums">{sum_claims}{pay}</div>{committees_html(m)}{claims_sec}'
@@ -655,7 +655,10 @@ def hub_page(kind, key, meps, sittings):
     if kind == "country":
         parts = Counter(m["group"] for m in mm)
         bar = "".join(f'<span style="--c:{C.group_of(k)[2]};flex:{n}" title="{esc(C.group_of(k)[0])}: {n}"></span>' for k, n in parts.most_common())
-        leg = "".join(f'<li style="--c:{C.group_of(k)[2]}"><span class="dot"></span>{f'<a href="/group/{C.group_of(k)[3]}.html">{esc(C.group_of(k)[0])}</a>' if k in C.GROUPS else esc(C.group_of(k)[0])} <span class="num">{n}</span></li>'
+        def glabel(k):
+            g = C.group_of(k)
+            return f'<a href="/group/{g[3]}.html">{esc(g[0])}</a>' if k in C.GROUPS else esc(g[0])
+        leg = "".join(f'<li style="--c:{C.group_of(k)[2]}"><span class="dot"></span>{glabel(k)} <span class="num">{n}</span></li>'
                       for k, n in parts.most_common())
         split_h = "Seats by political group"
     else:
@@ -729,8 +732,8 @@ def salary_page():
 
 
 def methodology_page():
-    """Same text and URL as the current methodology.html, on the facthem.es text-page template."""
-    src = (REPO / "methodology.html").read_text(encoding="utf-8")
+    """content/methodology.html (the previous page) on the facthem.es text-page template."""
+    src = (REPO / "content" / "methodology.html").read_text(encoding="utf-8")
     body = src[src.index('<div class="legal-page">') + len('<div class="legal-page">'):src.index('<footer')]
     body = body[:body.rindex("</div>")]
     meta = re.search(r'<p class="legal-meta">(.*?)</p>', body, re.S)
@@ -831,7 +834,7 @@ def text_pages():
         ("legal.html", "legal-page", "Legal notice and disclaimer", "Legal notice, disclaimer and privacy information for Facthem EU."),
         ("blog.html", "blog-page", "Blog", "Updates and improvements to Facthem EU."),
     ]:
-        body = _inner((REPO / rel).read_text(encoding="utf-8"), cls)
+        body = _inner((REPO / "content" / rel).read_text(encoding="utf-8"), cls)
         body = re.sub(r'<p class="(legal-meta|blog-subtitle)">', '<p class="doc-meta">', body)
         doc(rel, body=f'<main class="page page-narrow text-page" id="main"><article class="doc-body">{body}</article></main>',
             title=f"{title} | Facthem", description=desc)

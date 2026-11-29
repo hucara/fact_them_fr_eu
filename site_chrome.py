@@ -1,4 +1,4 @@
-"""Shared markup for facthem.eu (redesign 2026 mockup).
+"""Shared markup for facthem.eu (redesign 2026).
 
 Port of fact_them_fr/site_chrome.py: same components and class names, so
 css/site.css from facthem.es works unchanged and css/eu.css only reskins.
@@ -8,7 +8,7 @@ Differences from facthem.es:
   - no /live, no "On air" chip
   - nav: Sittings · MEPs · Countries · Statistics · Methodology
 
-Used by build_site.py (it started as mockup/chrome.py).
+Used by build_site.py.
 """
 import hashlib
 import html
