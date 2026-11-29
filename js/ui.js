@@ -336,7 +336,7 @@ window.FT = (() => {
   // Contact address assembled at runtime (kept out of the HTML for scrapers).
   function initFooter() {
     document.querySelectorAll('a.footer-email').forEach(el => {
-      const a = `${el.dataset.u || 'contact'}@${el.dataset.d || 'facthem.eu'}`;
+      const a = `${el.dataset.u || 'contact'}@${el.dataset.d || 'facthem.es'}`;
       el.href = `mailto:${a}`; el.textContent = a;
     });
   }

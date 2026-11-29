@@ -986,7 +986,7 @@ def _inner(src, cls):
     body = src[src.index(f'<div class="{cls}">') + len(f'<div class="{cls}">'):src.index('<footer')]
     body = body[:body.rindex("</div>")]
     body = re.sub(r'<div class="(legal|blog)-divider"></div>', "", body)
-    return body.replace('aria-label="Contact address"></a>', 'data-u="contact" data-d="facthem.eu">contact</a>')
+    return body.replace('aria-label="Contact address"></a>', 'data-u="contact" data-d="facthem.es">contact</a>')
 
 
 def text_pages():

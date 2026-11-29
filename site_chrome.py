@@ -316,7 +316,7 @@ def footer():
         '<a href="https://x.com/facthem_eu" target="_blank" rel="noopener">X</a>'
         '<a href="https://www.youtube.com/@facthem_eu" target="_blank" rel="noopener">YouTube</a>'
         '<a href="https://www.tiktok.com/@facthem_eu" target="_blank" rel="noopener">TikTok</a>'
-        '<a class="footer-email" href="#" data-u="contact" data-d="facthem.eu">Contact</a>'
+        '<a class="footer-email" href="#" data-u="contact" data-d="facthem.es">Contact</a>'
         f'<span class="footer-support">{T["support"]} '
         '<a href="https://ko-fi.com/hugocasero" target="_blank" rel="noopener">Ko-fi</a></span></div>'
         f'<p class="footer-note">{T["footer_note"]}</p>'

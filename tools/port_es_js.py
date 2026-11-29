@@ -120,7 +120,7 @@ UI = [
     ("${p.k ? ` · ${p.k} afirmaciones` : ''}", "${p.k ? ` · ${p.k} claim${p.k === 1 ? '' : 's'}` : ''}"),
     ("'<li class=\"none\">Nadie coincide.</li>'", "'<li class=\"none\">No one matches.</li>'"),
     ("const a = `${el.dataset.u || 'contacto'}@${el.dataset.d || 'facthem.es'}`;",
-     "const a = `${el.dataset.u || 'contact'}@${el.dataset.d || 'facthem.eu'}`;"),
+     "const a = `${el.dataset.u || 'contact'}@${el.dataset.d || 'facthem.es'}`;"),
 ]
 
 CLAIM = [
