@@ -18,6 +18,7 @@ needs no EP access. The text of methodology/about/legal/blog lives in content/.
 import argparse
 import html
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -26,6 +27,7 @@ import sys
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.request import urlopen
 
 REPO = Path(__file__).resolve().parent
 OUT = REPO / "_site"
@@ -80,8 +82,9 @@ def load_sqlite(db_path, n_sittings=0):
     ids = [s["id"] for s in sittings]
     q = ",".join("?" * len(ids))
     # Latest *published* verification per claim, and only claims that have one (with a
-    # politician): the same set the backend sync pushes to Supabase, so a --db build shows
-    # what the live site shows (PUBLISH_RULE).
+    # politician) in a verified, approved sitting: the same set the backend sync pushes to
+    # Supabase, so a --db build shows what the live site shows (PUBLISH_RULE). Without the
+    # sitting gate, claims the sync drops got pages (facthem.es: ~500 later 404s in Google).
     pub = f"v.fuentes IS NOT NULL AND v.fuentes != '[]' AND COALESCE(v.confidence_score, 0) > {PUBLISH_MIN_CONFIDENCE}"
     claims = [dict(r) for r in con.execute(f"""
         SELECT c.id, c.session_id, c.texto_normalizado, c.texto_original, c.ambito_tematico, c.ambito_geografico,
@@ -90,6 +93,7 @@ def load_sqlite(db_path, n_sittings=0):
         FROM claim c JOIN verification v ON v.claim_id = c.id AND {pub}
           AND v.created_at = (SELECT MAX(v2.created_at) FROM verification v2 WHERE v2.claim_id = c.id
                               AND {pub.replace("v.", "v2.")})
+        JOIN session s ON s.id = c.session_id AND s.status = 'verified' AND s.publish_ok
         WHERE c.session_id IN ({q}) AND c.politician_id IS NOT NULL""", ids)]
     sittings = [s for s in sittings if any(c["session_id"] == s["id"] for c in claims)]
     pols = {r["id"]: dict(r) for r in con.execute("SELECT * FROM politician")}
@@ -142,6 +146,28 @@ def load_supabase():
     if version:
         BC.save_cached_data(f"site-{version}", {"sittings": sittings, "claims": claims, "pols": pols, "stats": stats})
     return sittings, claims, pols, stats
+
+
+def guard_claim_count(n, from_supabase):
+    """Never publish a gutted site (= facthem.es build_claims.guard_claim_count). Every page
+    is generated here, so a Supabase that answers with no claims, or far fewer than before
+    (RLS change, half-synced table), would deploy a site without them. Compare with the claim
+    pages the live site lists (nothing is committed here to compare with) and stop the build;
+    GitHub Pages then keeps serving the last good deploy. FACTHEM_ALLOW_SHRINK=1 overrides."""
+    if n == 0:
+        sys.exit("ERROR: no claims to publish. Not deploying; check Supabase.")
+    if not from_supabase or os.environ.get("FACTHEM_ALLOW_SHRINK") == "1":
+        return
+    try:
+        live = urlopen(f"{C.BASE_URL}/sitemap-claims.xml", timeout=20).read().decode("utf-8").count("/claim/")
+    except Exception as exc:  # the live site unreachable must not block a deploy that may fix it
+        print(f"  claim-count guard skipped: live sitemap unreadable ({exc})")
+        return
+    floor = int(live * 0.9)
+    if n < floor:
+        sys.exit(f"ERROR: {n} claims from Supabase, the live site lists {live} (minimum {floor}). "
+                 "Not deploying; check Supabase or set FACTHEM_ALLOW_SHRINK=1.")
+    print(f"  claim-count guard: {n} claims, live site {live}")
 
 
 def stats_last_month(claims, until):
@@ -1205,6 +1231,7 @@ def main():
         c["sitting"]["claims"].append(c)
     for m in meps.values():
         m["claims"].sort(key=lambda c: c["sitting"]["fecha"], reverse=True)
+    guard_claim_count(len(claims), from_supabase=not a.db)
 
     profiles = sorted((m for m in meps.values() if (m["active"] and m["country"]) or m["claims"]), key=lambda m: (m["slug"], m["id"]))
     attach_mep_data(profiles)

@@ -1107,6 +1107,19 @@ POLITICIAN_FIELDS = "id, nombre_completo, partido, grupo_parlamentario"
 VERIFICATION_FIELDS = "id, claim_id, resultado, confidence_score, omisiones, errores, fuentes"
 
 
+# The same gate the backend's Supabase sync applies (fact_them_be
+# services/supabase_sync.py, prepare_sync_data). A local build must publish
+# exactly what Supabase would hold: without it, claims the sync drops
+# (confidence <= 0.35, no sources, unapproved sessions) got pages and sitemap
+# entries, and Google later reported ~500 of them as 404.
+SQLITE_PUBLISH_FILTER = """
+    s.status = 'verified' AND s.publish_ok
+    AND c.politician_id IS NOT NULL
+    AND v.fuentes IS NOT NULL AND v.fuentes != '[]'
+    AND COALESCE(v.confidence_score, 0) > 0.35
+"""
+
+
 def _sqlite_conn():
     con = sqlite3.connect(DEBUG_DB_PATH)
     con.row_factory = sqlite3.Row
@@ -1124,8 +1137,11 @@ def fetch_all_claims_sqlite():
                v.resultado, v.confidence_score, v.omisiones, v.errores, v.fuentes
         FROM claim c
         LEFT JOIN politician p ON p.id = c.politician_id
-        LEFT JOIN verification v ON v.claim_id = c.id
+        JOIN session s ON s.id = c.session_id
+        JOIN verification v ON v.claim_id = c.id
+        WHERE """ + SQLITE_PUBLISH_FILTER + """
     """).fetchall()
+    print(f"  {len(rows)} pass the sync's publish filter")
     con.close()
     claims = []
     for r in rows:
